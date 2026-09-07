@@ -1,0 +1,9 @@
+[package]
+name = "turbine"
+version = "0.1.0"
+edition = "2024"
+description = "A ROS 2-inspired robotics and middleware framework powered by Eclipse iceoryx"
+
+[dependencies]
+iceoryx2 = "0.9.3"
+thiserror = "2.0.20"
