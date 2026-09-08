@@ -85,7 +85,7 @@ sample.send()?;
 // Subscriber
 let subscriber = context.create_subscriber::<ImuData>("sensors/imu", Qos::sensor_data())?;
 if let Some(sample) = subscriber.receive()? {
-    println!("Received Z accel: {}", sample.accel_z);
+    log::info!("Received Z accel: {}", sample.accel_z);
 }
 ```
 
@@ -137,7 +137,7 @@ notifier.notify_id(EventId::new(42))?;
 
 // Listen for event
 if let Some(event_id) = listener.timed_wait(Duration::from_millis(100))? {
-    println!("Caught event: {:?}", event_id);
+    log::info!("Caught event: {:?}", event_id);
 }
 ```
 

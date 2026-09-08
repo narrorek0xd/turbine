@@ -5,6 +5,7 @@
 //! - Deterministic execution via `TurbineRuntime::spin_steps` or `spin_until_shutdown`
 //! - Safe state handling without hidden global singletons or mandatory async runtimes
 
+use log::info;
 use turbine::prelude::*;
 
 #[derive(Debug, Default, Clone, Copy, PlacementDefault, ZeroCopySend)]
@@ -39,7 +40,7 @@ impl TurbineNode for HeartbeatNode {
         sample.timestamp_ns = self.context.clock().now().as_nanos() as u64;
         sample.send()?;
 
-        println!(
+        info!(
             "[{}] Sent heartbeat tick #{}",
             self.context.node_name(),
             self.current_tick
@@ -48,7 +49,7 @@ impl TurbineNode for HeartbeatNode {
     }
 
     fn on_shutdown(&mut self) -> Result<(), Self::Error> {
-        println!(
+        info!(
             "[{}] Node shutting down gracefully after {} ticks.",
             self.context.node_name(),
             self.current_tick
@@ -58,7 +59,8 @@ impl TurbineNode for HeartbeatNode {
 }
 
 fn main() -> Result<(), TurbineError> {
-    println!("=== Turbine Example: 04_turbine_node_lifecycle ===");
+    simple_logger::SimpleLogger::new().init().ok();
+    info!("=== Turbine Example: 04_turbine_node_lifecycle ===");
 
     let ctx = TurbineContext::builder("heartbeat_node").build()?;
     let mut node = HeartbeatNode::new(ctx)?;

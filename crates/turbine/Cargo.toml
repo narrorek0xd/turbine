@@ -6,4 +6,8 @@ description = "A ROS 2-inspired robotics and middleware framework powered by Ecl
 
 [dependencies]
 iceoryx2 = "0.9.3"
+log = "0.4"
 thiserror = "2.0.20"
+
+[dev-dependencies]
+simple_logger = "5.0"

@@ -6,6 +6,7 @@
 //! - Loaning samples directly in shared memory
 //! - Zero-copy receiving via Subscriber
 
+use log::info;
 use turbine::prelude::*;
 
 #[derive(Debug, Default, Clone, Copy, PlacementDefault, ZeroCopySend)]
@@ -18,7 +19,8 @@ pub struct LidarScan {
 }
 
 fn main() -> Result<(), TurbineError> {
-    println!("=== Turbine Example: 01_pubsub_zerocopy ===");
+    simple_logger::SimpleLogger::new().init().ok();
+    info!("=== Turbine Example: 01_pubsub_zerocopy ===");
 
     // 1. Create TurbineContext for publisher & subscriber nodes
     let pub_ctx = TurbineContext::builder("lidar_publisher_node").build()?;
@@ -36,17 +38,17 @@ fn main() -> Result<(), TurbineError> {
         sample.min_distance = 0.15;
         sample.max_distance = 25.0;
         sample.send()?;
-        println!("Published zero-copy LidarScan sample!");
+        info!("Published zero-copy LidarScan sample!");
     }
 
     // 4. Receive sample with zero memory copy
     if let Some(sample) = subscriber.receive()? {
-        println!(
+        info!(
             "Received LidarScan: points={}, min_dist={:.2}m, max_dist={:.2}m, timestamp={}",
             sample.point_count, sample.min_distance, sample.max_distance, sample.timestamp_ns
         );
     } else {
-        println!("No samples available in queue.");
+        info!("No samples available in queue.");
     }
 
     Ok(())

@@ -5,11 +5,13 @@
 //! - Parameter validation and read-only protections
 //! - iceoryx-backed Event notification and listener polling
 
+use log::info;
 use std::time::Duration;
 use turbine::prelude::*;
 
 fn main() -> Result<(), TurbineError> {
-    println!("=== Turbine Example: 03_parameters_and_events ===");
+    simple_logger::SimpleLogger::new().init().ok();
+    info!("=== Turbine Example: 03_parameters_and_events ===");
 
     let ctx = TurbineContext::builder("robot_arm_node").build()?;
 
@@ -33,18 +35,18 @@ fn main() -> Result<(), TurbineError> {
             }),
     )?;
 
-    println!(
+    info!(
         "Robot Name (read-only): {}",
         ctx.get_parameter("robot_name")?.as_str()?
     );
-    println!(
+    info!(
         "Max Velocity: {:.4} rad/s",
         ctx.get_parameter("max_velocity_rad_s")?.as_f64()?
     );
 
     // Dynamic parameter update
     ctx.set_parameter("max_velocity_rad_s", 2.0f64)?;
-    println!(
+    info!(
         "Updated Max Velocity: {:.4} rad/s",
         ctx.get_parameter("max_velocity_rad_s")?.as_f64()?
     );
@@ -54,12 +56,12 @@ fn main() -> Result<(), TurbineError> {
     let listener = ctx.create_event_listener("e_stop_channel")?;
 
     // Fire an emergency stop event with an ID
-    println!("Emitting emergency stop event ID 42...");
+    info!("Emitting emergency stop event ID 42...");
     notifier.notify_id(EventId::new(42))?;
 
     // Wait for event with timeout
     if let Some(event_id) = listener.timed_wait(Duration::from_millis(100))? {
-        println!("Received Emergency Event notification: ID={:?}", event_id);
+        info!("Received Emergency Event notification: ID={:?}", event_id);
     }
 
     Ok(())

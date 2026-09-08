@@ -5,6 +5,7 @@
 //! - Correlated request/response handling
 //! - Bounded timeouts on client calls
 
+use log::info;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
@@ -24,7 +25,8 @@ pub struct MotorSpeedRes {
 }
 
 fn main() -> Result<(), TurbineError> {
-    println!("=== Turbine Example: 02_request_response_service ===");
+    simple_logger::SimpleLogger::new().init().ok();
+    info!("=== Turbine Example: 02_request_response_service ===");
 
     let ready_flag = Arc::new(AtomicBool::new(false));
     let ready_flag_clone = ready_flag.clone();
@@ -48,7 +50,7 @@ fn main() -> Result<(), TurbineError> {
 
         while !stop_flag_clone.load(Ordering::Relaxed) {
             let _ = service_server.handle_requests(|req| {
-                println!("[Server] Setting target RPM to {}", req.target_rpm);
+                info!("[Server] Setting target RPM to {}", req.target_rpm);
                 actual_rpm = req.target_rpm;
                 MotorSpeedRes {
                     success: true,
@@ -76,7 +78,7 @@ fn main() -> Result<(), TurbineError> {
         Duration::from_millis(500),
     )?;
 
-    println!(
+    info!(
         "[Client] Service Response: success={}, current_rpm={}",
         response.success, response.current_rpm
     );

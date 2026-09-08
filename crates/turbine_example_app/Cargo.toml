@@ -6,3 +6,5 @@ edition = "2024"
 [dependencies]
 turbine = { path = "../turbine" }
 iceoryx2 = "0.9.3"
+log = "0.4"
+simple_logger = "5.0"

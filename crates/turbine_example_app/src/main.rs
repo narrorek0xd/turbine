@@ -6,6 +6,7 @@
 //! - Event notification and listeners
 //! - Graceful shutdown
 
+use log::{info, warn};
 use turbine::prelude::*;
 
 /// Strongly typed IMU sensor reading transferred via zero-copy shared memory.
@@ -91,7 +92,7 @@ impl TurbineNode for ImuSensorNode {
         // Process any pending calibration service requests
         let offset = &mut self.calibration_offset;
         self.service_server.handle_requests(|req| {
-            println!(
+            info!(
                 "[ImuSensorNode] Received calibration request with target_offset: {}",
                 req.target_offset
             );
@@ -121,7 +122,7 @@ impl TurbineNode for ImuSensorNode {
     }
 
     fn on_shutdown(&mut self) -> Result<(), Self::Error> {
-        println!(
+        info!(
             "[ImuSensorNode] Shutting down cleanly after {} steps.",
             self.step_count
         );
@@ -158,7 +159,7 @@ impl TurbineNode for RobotControllerNode {
         // Read incoming sensor samples
         while let Some(sample) = self.subscriber.receive()? {
             self.received_count += 1;
-            println!(
+            info!(
                 "[RobotControllerNode] Sample #{}: accel_z = {:.3} m/s^2, gyro_z = {:.3} rad/s",
                 self.received_count, sample.accel_z, sample.gyro_z
             );
@@ -167,7 +168,7 @@ impl TurbineNode for RobotControllerNode {
         // Check for alerts
         while let Some(event_id) = self.alert_listener.try_wait()? {
             self.alerts_count += 1;
-            println!(
+            warn!(
                 "[RobotControllerNode] *** ALERT #{} RECEIVED (Event ID: {}) ***",
                 self.alerts_count,
                 event_id.as_value()
@@ -178,7 +179,7 @@ impl TurbineNode for RobotControllerNode {
     }
 
     fn on_shutdown(&mut self) -> Result<(), Self::Error> {
-        println!(
+        info!(
             "[RobotControllerNode] Shutting down. Processed {} samples, {} alerts.",
             self.received_count, self.alerts_count
         );
@@ -187,7 +188,8 @@ impl TurbineNode for RobotControllerNode {
 }
 
 fn main() -> Result<(), TurbineError> {
-    println!("=== Turbine Robotics Middleware Example Application ===");
+    simple_logger::SimpleLogger::new().init().ok();
+    info!("=== Turbine Robotics Middleware Example Application ===");
 
     // 1. Initialize node contexts
     let imu_ctx = TurbineContext::builder("imu_sensor_node")
@@ -207,14 +209,14 @@ fn main() -> Result<(), TurbineError> {
         Qos::services_default(),
     )?;
 
-    println!("[Main] Running initial deterministic spin cycle (3 steps)...");
+    info!("[Main] Running initial deterministic spin cycle (3 steps)...");
     for _ in 0..3 {
         TurbineRuntime::spin_once(&mut imu_node)?;
         TurbineRuntime::spin_once(&mut controller_node)?;
     }
 
     // 4. Perform service call
-    println!("[Main] Calling calibration service...");
+    info!("[Main] Calling calibration service...");
     // Let imu_node process the request in the next step
     let seq = client.send_request(CalibrateReq {
         target_offset: 0.15,
@@ -222,27 +224,27 @@ fn main() -> Result<(), TurbineError> {
     TurbineRuntime::spin_once(&mut imu_node)?;
 
     if let Some(res) = client.try_receive_response(seq)? {
-        println!(
+        info!(
             "[Main] Service response received: success = {}, applied_offset = {}",
             res.success, res.applied_offset
         );
     }
 
     // 5. Run more steps to see calibrated readings and alert events
-    println!("[Main] Running subsequent steps to observe events and calibrated values...");
+    info!("[Main] Running subsequent steps to observe events and calibrated values...");
     for _ in 0..3 {
         TurbineRuntime::spin_once(&mut imu_node)?;
         TurbineRuntime::spin_once(&mut controller_node)?;
     }
 
     // 6. Graceful shutdown
-    println!("[Main] Requesting graceful shutdown...");
+    info!("[Main] Requesting graceful shutdown...");
     imu_ctx.request_shutdown();
     controller_ctx.request_shutdown();
 
     imu_node.on_shutdown()?;
     controller_node.on_shutdown()?;
 
-    println!("=== Example Application Finished Successfully ===");
+    info!("=== Example Application Finished Successfully ===");
     Ok(())
 }
