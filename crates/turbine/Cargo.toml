@@ -8,6 +8,6 @@ description = "A ROS 2-inspired robotics and middleware framework powered by Ecl
 iceoryx2 = "0.9.3"
 log = "0.4"
 thiserror = "2.0.20"
-
-[dev-dependencies]
-simple_logger = "5.0"
+diesel = { version = "2.2", features = ["sqlite", "r2d2"] }
+diesel_migrations = { version = "2.2", features = ["sqlite"] }
+simple_logger = { version = "5.0", features = ["threads"] }

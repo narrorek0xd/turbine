@@ -25,6 +25,10 @@ pub enum TurbineError {
     #[error("Event error: {0}")]
     Event(#[from] EventError),
 
+    /// Database or ORM error.
+    #[error("Database error: {0}")]
+    Database(#[from] DatabaseError),
+
     /// Runtime and execution error.
     #[error("Runtime error: {0}")]
     Runtime(#[from] RuntimeError),
@@ -293,6 +297,67 @@ pub enum EventError {
     Shutdown(String),
 }
 
+/// Errors related to database operations and ORM management.
+#[derive(Debug, Error)]
+pub enum DatabaseError {
+    /// Invalid database name.
+    #[error("Invalid database name '{0}'")]
+    InvalidDatabaseName(String),
+
+    /// Invalid database path or URL.
+    #[error("Invalid database path or URL '{0}'")]
+    InvalidDatabasePath(String),
+
+    /// Creation of database connection pool failed.
+    #[error("Failed to initialize database connection pool for '{database}': {details}")]
+    PoolInitializationFailed {
+        /// Database name.
+        database: String,
+        /// Underlying error description.
+        details: String,
+    },
+
+    /// Acquisition of connection from pool failed.
+    #[error("Failed to acquire connection from pool for database '{database}': {details}")]
+    ConnectionAcquisitionFailed {
+        /// Database name.
+        database: String,
+        /// Underlying error description.
+        details: String,
+    },
+
+    /// Database query or ORM operation failed.
+    #[error("Database query failed for '{database}': {details}")]
+    QueryFailed {
+        /// Database name.
+        database: String,
+        /// Underlying error description.
+        details: String,
+    },
+
+    /// Database transaction failed or was aborted.
+    #[error("Database transaction failed for '{database}': {details}")]
+    TransactionFailed {
+        /// Database name.
+        database: String,
+        /// Underlying error description.
+        details: String,
+    },
+
+    /// Migration execution failed.
+    #[error("Database migration failed for '{database}': {details}")]
+    MigrationFailed {
+        /// Database name.
+        database: String,
+        /// Underlying error description.
+        details: String,
+    },
+
+    /// Database resource has been shut down.
+    #[error("Database '{0}' has been shut down")]
+    Shutdown(String),
+}
+
 /// Errors related to deterministic runtime execution.
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum RuntimeError {
@@ -307,4 +372,12 @@ pub enum RuntimeError {
     /// Execution step timed out.
     #[error("Execution step timed out after {0:?}")]
     Timeout(std::time::Duration),
+
+    /// A node with the same name is already registered in the executor.
+    #[error("Node '{0}' already exists")]
+    NodeAlreadyExists(String),
+
+    /// The executor has no nodes to run.
+    #[error("No nodes registered")]
+    NodesEmpty,
 }

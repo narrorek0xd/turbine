@@ -141,6 +141,26 @@ if let Some(event_id) = listener.timed_wait(Duration::from_millis(100))? {
 }
 ```
 
+### E. SQLite Database & Diesel ORM
+Synchronous, thread-safe SQLite database connection pooling, transactions, raw SQL, and type-safe Diesel ORM operations managed directly through `TurbineContext`.
+
+```rust
+use diesel::prelude::*;
+use turbine::prelude::*;
+
+// Create in-memory or file-backed database
+let db = context.create_in_memory_database("state_db")?;
+
+// Create schema
+db.batch_execute("CREATE TABLE records (id INTEGER PRIMARY KEY, value DOUBLE NOT NULL);")?;
+
+// Perform queries or transactions with Diesel ORM
+db.transaction(|conn| {
+    // Type-safe Diesel queries or SQL operations
+    Ok(())
+})?;
+```
+
 ---
 
 ## 5. Queue and Timeout Semantics
@@ -218,7 +238,8 @@ Turbine utilizes `iceoryx2` (Eclipse iceoryx v2 architecture), which features de
     │   │   ├── 01_pubsub_zerocopy.rs
     │   │   ├── 02_request_response_service.rs
     │   │   ├── 03_parameters_and_events.rs
-    │   │   └── 04_turbine_node_lifecycle.rs
+    │   │   ├── 04_turbine_node_lifecycle.rs
+    │   │   └── 05_sqlite_orm_database.rs
     │   ├── src/                    # Library implementation
     │   └── tests/                  # Integration test suite
     └── turbine_example_app/        # Cooperating multi-node robotics application

@@ -4,8 +4,10 @@
 //! handling without requiring heavy background threads or asynchronous runtimes.
 
 use crate::context::TurbineContext;
-use crate::error::TurbineError;
+use crate::error::{RuntimeError, TurbineError};
 use crate::node::TurbineNode;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -84,5 +86,253 @@ impl TurbineRuntime {
             }
         }
         Ok(())
+    }
+}
+
+/// Lifecycle state of a node managed by [`TurbineExecutor`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum NodeState {
+    Created,
+    SettingUp,
+    Running,
+    Faulted,
+}
+
+fn transition(node_name: &str, state: &mut NodeState, next: NodeState) {
+    if *state != next {
+        log::info!("Node {node_name} state transition: {state:?} -> {next:?}");
+        *state = next;
+    }
+}
+
+type NodeRunner = Box<dyn FnOnce(&AtomicBool) + Send>;
+
+/// Multi-node executor running every registered node in its own named thread.
+///
+/// Each node goes through `Created -> SettingUp -> Running`, and lands in `Faulted`
+/// when `new` or `loop_item` fails. A faulted node stays idle until shutdown.
+/// A node thread ends when its context requests shutdown or the executor's
+/// shutdown handle is set.
+pub struct TurbineExecutor {
+    nodes: Vec<(String, NodeRunner)>,
+    shutdown: Arc<AtomicBool>,
+}
+
+impl Default for TurbineExecutor {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl TurbineExecutor {
+    /// Create an empty executor.
+    pub fn new() -> Self {
+        Self {
+            nodes: Vec::new(),
+            shutdown: Arc::new(AtomicBool::new(false)),
+        }
+    }
+
+    /// Install a global logger with node thread names in every line.
+    ///
+    /// `RUST_LOG` overrides `level`. Does nothing if a logger is already installed.
+    pub fn with_logger(self, level: log::LevelFilter) -> Self {
+        if let Err(err) = simple_logger::SimpleLogger::new()
+            .with_level(level)
+            .with_threads(true)
+            .env()
+            .init()
+        {
+            log::warn!("Logger already initialized: {err}");
+        }
+        self
+    }
+
+    /// Flag that stops all node threads when set to `true`.
+    pub fn shutdown_handle(&self) -> Arc<AtomicBool> {
+        self.shutdown.clone()
+    }
+
+    /// Register node type `N` under `name`; it is constructed inside its own thread.
+    pub fn add_node<N: TurbineNode + 'static>(
+        &mut self,
+        name: impl Into<String>,
+        loop_rate: Option<Duration>,
+    ) -> Result<(), TurbineError> {
+        let name = name.into();
+        if self.nodes.iter().any(|(existing, _)| *existing == name) {
+            return Err(RuntimeError::NodeAlreadyExists(name).into());
+        }
+
+        log::info!("Adding node {name} ...");
+        let node_name = name.clone();
+        self.nodes.push((
+            name,
+            Box::new(move |stop| run_node::<N>(&node_name, loop_rate, stop)),
+        ));
+        Ok(())
+    }
+
+    /// Run all registered nodes and block until every node thread has finished.
+    pub fn spin(&mut self) -> Result<(), TurbineError> {
+        if self.nodes.is_empty() {
+            return Err(RuntimeError::NodesEmpty.into());
+        }
+
+        log::info!("Starting turbine loop ...");
+        let stop = &*self.shutdown;
+        thread::scope(|scope| {
+            for (name, run) in self.nodes.drain(..) {
+                let spawned = thread::Builder::new()
+                    .name(name.clone())
+                    .spawn_scoped(scope, move || run(stop));
+                if let Err(err) = spawned {
+                    stop.store(true, Ordering::SeqCst);
+                    return Err(RuntimeError::ExecutionFailed(format!(
+                        "Failed to spawn node {name}: {err}"
+                    ))
+                    .into());
+                }
+            }
+            Ok(())
+        })
+    }
+}
+
+fn run_node<N: TurbineNode>(name: &str, loop_rate: Option<Duration>, stop: &AtomicBool) {
+    const REPORT_INTERVAL: Duration = Duration::from_secs(60);
+
+    let mut state = NodeState::Created;
+    let mut node: Option<(N, TurbineContext)> = None;
+    let mut iterations: u64 = 0;
+    let mut last_report = Instant::now();
+
+    while !stop.load(Ordering::Relaxed)
+        && !node.as_ref().is_some_and(|(_, ctx)| ctx.is_shutdown())
+    {
+        match state {
+            NodeState::Created => transition(name, &mut state, NodeState::SettingUp),
+            NodeState::SettingUp => {
+                let setup = TurbineContext::new(name)
+                    .map_err(|err| err.to_string())
+                    .and_then(|ctx| {
+                        N::new(ctx.clone())
+                            .map(|n| (n, ctx))
+                            .map_err(|err| err.to_string())
+                    });
+                match setup {
+                    Ok(created) => {
+                        log::info!("Node {name} setup finished");
+                        node = Some(created);
+                        last_report = Instant::now();
+                        transition(name, &mut state, NodeState::Running);
+                    }
+                    Err(err) => {
+                        log::error!("Node {name} setup failed: {err}");
+                        transition(name, &mut state, NodeState::Faulted);
+                    }
+                }
+            }
+            NodeState::Running => {
+                let Some((n, _)) = node.as_mut() else {
+                    unreachable!("Running state without a node");
+                };
+                let start = Instant::now();
+                if let Err(err) = n.loop_item() {
+                    log::error!("Node {name} loop failed: {err}");
+                    transition(name, &mut state, NodeState::Faulted);
+                    continue;
+                }
+
+                iterations += 1;
+                if last_report.elapsed() >= REPORT_INTERVAL {
+                    let per_sec = iterations as f64 / last_report.elapsed().as_secs_f64();
+                    log::debug!("Node {name} frequency: {per_sec:.1} Hz");
+                    iterations = 0;
+                    last_report = Instant::now();
+                }
+
+                if let Some(rate) = loop_rate {
+                    let elapsed = start.elapsed();
+                    if elapsed < rate {
+                        thread::sleep(rate - elapsed);
+                    }
+                }
+            }
+            NodeState::Faulted => thread::sleep(Duration::from_millis(200)),
+        }
+    }
+
+    if let Some((mut n, _)) = node {
+        if let Err(err) = n.on_shutdown() {
+            log::error!("Node {name} shutdown failed: {err}");
+        }
+    }
+    log::info!("Node {name} stopped");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::error::ContextError;
+    use std::sync::atomic::AtomicU64;
+
+    static COUNTER_LOOPS: AtomicU64 = AtomicU64::new(0);
+
+    struct CounterNode {
+        context: TurbineContext,
+    }
+
+    impl TurbineNode for CounterNode {
+        type Error = TurbineError;
+
+        fn new(context: TurbineContext) -> Result<Self, Self::Error> {
+            Ok(Self { context })
+        }
+
+        fn loop_item(&mut self) -> Result<(), Self::Error> {
+            if COUNTER_LOOPS.fetch_add(1, Ordering::SeqCst) + 1 == 5 {
+                self.context.request_shutdown();
+            }
+            Ok(())
+        }
+    }
+
+    struct FailingNode;
+
+    impl TurbineNode for FailingNode {
+        type Error = TurbineError;
+
+        fn new(_context: TurbineContext) -> Result<Self, Self::Error> {
+            Err(ContextError::NodeInitFailed("boom".into()).into())
+        }
+
+        fn loop_item(&mut self) -> Result<(), Self::Error> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn test_executor_lifecycle() {
+        let mut executor = TurbineExecutor::new();
+        assert!(matches!(
+            executor.spin(),
+            Err(TurbineError::Runtime(RuntimeError::NodesEmpty))
+        ));
+
+        executor.add_node::<CounterNode>("exec_counter", None).unwrap();
+        executor.add_node::<FailingNode>("exec_failing", None).unwrap();
+        assert!(executor.add_node::<CounterNode>("exec_counter", None).is_err());
+
+        // Faulted node idles until the executor-wide shutdown.
+        let stop = executor.shutdown_handle();
+        let stopper = thread::spawn(move || {
+            thread::sleep(Duration::from_millis(300));
+            stop.store(true, Ordering::SeqCst);
+        });
+
+        executor.spin().unwrap();
+        stopper.join().unwrap();
+        assert_eq!(COUNTER_LOOPS.load(Ordering::SeqCst), 5);
     }
 }

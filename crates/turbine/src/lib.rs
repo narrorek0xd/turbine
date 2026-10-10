@@ -16,6 +16,7 @@
 
 pub mod clock;
 pub mod context;
+pub mod database;
 pub mod error;
 pub mod event;
 pub mod node;
@@ -27,15 +28,20 @@ pub mod service;
 
 pub use clock::{Clock, Time};
 pub use context::{NodeMetadata, TurbineContext, TurbineContextBuilder};
+pub use database::{
+    sql_query, Database, DatabaseConfig, DieselError, QueryResult, RunQueryDsl,
+    SqlitePooledConnection,
+};
 pub use error::{
-    ContextError, EventError, ParameterError, PubSubError, RuntimeError, ServiceError, TurbineError,
+    ContextError, DatabaseError, EventError, ParameterError, PubSubError, RuntimeError,
+    ServiceError, TurbineError,
 };
 pub use event::{EventId, EventListener, EventNotifier};
 pub use node::TurbineNode;
 pub use parameter::{ParameterDescriptor, ParameterStore, ParameterValue};
 pub use pubsub::{Publisher, Sample, SampleMut, Subscriber, Topic};
 pub use qos::{HistoryPolicy, Qos};
-pub use runtime::TurbineRuntime;
+pub use runtime::{TurbineExecutor, TurbineRuntime};
 pub use service::{RequestHandle, ServiceClient, ServiceMessage, ServiceServer};
 
 // Re-export iceoryx2 derives for convenience
@@ -45,16 +51,20 @@ pub use iceoryx2::prelude::{PlacementDefault, ZeroCopySend};
 pub mod prelude {
     pub use crate::clock::{Clock, Time};
     pub use crate::context::{NodeMetadata, TurbineContext, TurbineContextBuilder};
+    pub use crate::database::{
+        sql_query, Database, DatabaseConfig, DieselError, QueryResult, RunQueryDsl,
+        SqlitePooledConnection,
+    };
     pub use crate::error::{
-        ContextError, EventError, ParameterError, PubSubError, RuntimeError, ServiceError,
-        TurbineError,
+        ContextError, DatabaseError, EventError, ParameterError, PubSubError, RuntimeError,
+        ServiceError, TurbineError,
     };
     pub use crate::event::{EventId, EventListener, EventNotifier};
     pub use crate::node::TurbineNode;
     pub use crate::parameter::{ParameterDescriptor, ParameterStore, ParameterValue};
     pub use crate::pubsub::{Publisher, Sample, SampleMut, Subscriber, Topic};
     pub use crate::qos::{HistoryPolicy, Qos};
-    pub use crate::runtime::TurbineRuntime;
+    pub use crate::runtime::{TurbineExecutor, TurbineRuntime};
     pub use crate::service::{RequestHandle, ServiceClient, ServiceMessage, ServiceServer};
     pub use iceoryx2::prelude::{PlacementDefault, ZeroCopySend};
 }
@@ -206,5 +216,94 @@ mod tests {
         // Receive event with timeout
         let received = listener.timed_wait(Duration::from_millis(50)).unwrap();
         assert_eq!(received, Some(EventId::new(99)));
+    }
+
+    #[test]
+    fn test_sqlite_database_and_orm_operations() {
+        use diesel::prelude::*;
+
+        let ctx = TurbineContext::new("db_test_node").unwrap();
+        let db = ctx.create_in_memory_database("telemetry_db").unwrap();
+
+        assert_eq!(db.name(), "telemetry_db");
+
+        // Create table using batch execute
+        db.batch_execute(
+            "CREATE TABLE waypoints (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                name TEXT NOT NULL,
+                x DOUBLE NOT NULL,
+                y DOUBLE NOT NULL
+            );",
+        )
+        .unwrap();
+
+        // ORM / Queryable and Insertable mapping
+        diesel::table! {
+            waypoints (id) {
+                id -> Integer,
+                name -> Text,
+                x -> Double,
+                y -> Double,
+            }
+        }
+
+        #[derive(Queryable, Selectable, Insertable, Debug, PartialEq)]
+        #[diesel(table_name = waypoints)]
+        #[diesel(check_for_backend(diesel::sqlite::Sqlite))]
+        struct Waypoint {
+            id: i32,
+            name: String,
+            x: f64,
+            y: f64,
+        }
+
+        #[derive(Insertable, Debug)]
+        #[diesel(table_name = waypoints)]
+        struct NewWaypoint {
+            name: String,
+            x: f64,
+            y: f64,
+        }
+
+        // Insert using with_connection
+        db.with_connection(|conn| {
+            let p1 = NewWaypoint {
+                name: "BaseStation".to_string(),
+                x: 10.5,
+                y: 20.25,
+            };
+            let p2 = NewWaypoint {
+                name: "Goal".to_string(),
+                x: 100.0,
+                y: 200.0,
+            };
+
+            diesel::insert_into(waypoints::table)
+                .values(&vec![p1, p2])
+                .execute(conn)
+        })
+        .unwrap();
+
+        // Query using transaction
+        let count: i64 = db
+            .transaction(|conn| waypoints::table.count().get_result(conn))
+            .unwrap();
+        assert_eq!(count, 2);
+
+        // Fetch records
+        let results: Vec<Waypoint> = db
+            .with_connection(|conn| {
+                waypoints::table
+                    .order(waypoints::id.asc())
+                    .load::<Waypoint>(conn)
+            })
+            .unwrap();
+
+        assert_eq!(results.len(), 2);
+        assert_eq!(results[0].name, "BaseStation");
+        assert_eq!(results[0].x, 10.5);
+        assert_eq!(results[1].name, "Goal");
+        assert_eq!(results[1].y, 200.0);
     }
 }

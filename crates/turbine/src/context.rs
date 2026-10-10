@@ -4,7 +4,8 @@
 //! configuration parameters, events, clock, and lifecycle state.
 
 use crate::clock::Clock;
-use crate::error::{ContextError, EventError, PubSubError, TurbineError};
+use crate::database::{Database, DatabaseConfig};
+use crate::error::{ContextError, DatabaseError, EventError, PubSubError, TurbineError};
 use crate::event::{EventListener, EventNotifier};
 use crate::parameter::{ParameterDescriptor, ParameterStore, ParameterValue};
 use crate::pubsub::{Publisher, Subscriber};
@@ -380,6 +381,49 @@ impl TurbineContext {
     /// List all declared parameters.
     pub fn list_parameters(&self) -> Vec<String> {
         self.inner.parameters.list()
+    }
+
+    /// Create a SQLite database instance managed within this context.
+    pub fn create_database(
+        &self,
+        db_name: &str,
+        url_or_path: &str,
+    ) -> Result<Database, TurbineError> {
+        let config = DatabaseConfig::new(url_or_path);
+        self.create_database_with_config(db_name, config)
+    }
+
+    /// Create an in-memory SQLite database instance within this context.
+    pub fn create_in_memory_database(&self, db_name: &str) -> Result<Database, TurbineError> {
+        let config = DatabaseConfig::in_memory_shared(db_name);
+        self.create_database_with_config(db_name, config)
+    }
+
+    /// Create a SQLite database instance with customized configuration.
+    pub fn create_database_with_config(
+        &self,
+        db_name: &str,
+        config: DatabaseConfig,
+    ) -> Result<Database, TurbineError> {
+        if self.is_shutdown() {
+            return Err(ContextError::AlreadyShutdown.into());
+        }
+
+        let trimmed = db_name.trim();
+        if trimmed.is_empty() {
+            return Err(DatabaseError::InvalidDatabaseName(
+                "Database name cannot be empty".to_string(),
+            )
+            .into());
+        }
+
+        let full_name = if self.inner.metadata.namespace.is_empty() {
+            trimmed.to_string()
+        } else {
+            format!("{}_{}", self.inner.metadata.namespace, trimmed)
+        };
+
+        Database::new(full_name, config).map_err(TurbineError::Database)
     }
 }
 
