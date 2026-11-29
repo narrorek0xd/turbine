@@ -37,5 +37,9 @@ pub(crate) mod logfile;
 pub(crate) mod tree;
 
 pub use config::{EntityStoreConfig, EnvConfig};
+pub use entity::{
+    Blob, Entity, EntityId, EntityIter, EntityIterable, FromValue, PersistentEntityStore,
+    PropertyValue, StoreTransaction, Value,
+};
 pub use env::{Cursor, Environment, Store, StoreConfig, Transaction};
 pub use error::{Error, Result};

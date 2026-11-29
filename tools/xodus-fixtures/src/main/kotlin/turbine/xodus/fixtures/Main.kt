@@ -30,7 +30,9 @@ fun main(args: Array<String>) {
             "append" -> appendFromJava(File(arg(args, 1)))
             "lock-hold" -> lockHold(File(arg(args, 1)))
             "try-open" -> tryOpen(File(arg(args, 1)))
-            "gen-entity" -> fail("subcommand '${args[0]}' is not implemented yet")
+            "gen-entity" -> genEntity(File(arg(args, 1)))
+            "dump-entities" -> print(onCopy(File(arg(args, 1))) { dumpEntities(it) })
+            "verify-entity" -> print(onCopy(File(arg(args, 1))) { dumpEntities(it, readOnly = false) })
             else -> usage()
         }
     } catch (e: Exception) {
@@ -46,7 +48,9 @@ private fun usage(): Nothing {
         """usage: xodus-fixtures <command>
           |  gen-vectors <out.json>
           |  gen-env <dir> <scenario>      scenarios: ${ENV_SCENARIOS.keys.joinToString()}
-          |  gen-entity <dir>
+          |  gen-entity <dir>        the entity-store scenario
+          |  dump-entities <dir>     canonical entity dump (read-only)
+          |  verify-entity <dir>     open a copy read-write (Java init + refactorings), entity dump
           |  dump <dir>
           |  dump-log <dir>
           |  verify <dir>      open a copy read-write (Java's checks run), print the dump

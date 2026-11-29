@@ -1,0 +1,273 @@
+store persistentEntityStore.----internal.settings---- duplicates=false prefixing=false count=8
+  426c6f627327206e756c6c2d696e64696365732070726573656e7400 79657300
+  4c696e6b206e756c6c2d696e64696365732070726573656e7400 7900
+  4e756c6c2d696e6469636573207265666163746f72656400 79657300
+  7265666163746f72426c6f6246696c654c656e677468732829206170706c69656400 7900
+  7265666163746f7244726f70456d7074795072696d6172794c696e6b5461626c65732829206170706c69656400 7900
+  7265666163746f724669784e65676174697665466c6f6174416e64446f75626c6550726f70732829206170706c69656400 7900
+  7265666163746f724d616b654c696e6b5461626c6573436f6e73697374656e742829206170706c69656400 7900
+  7265666163746f724d616b6550726f705461626c6573436f6e73697374656e742829206170706c69656400 7900
+store persistentEntityStore.blobFileLengths duplicates=false prefixing=true count=2
+  01 211170
+  02 204e20
+store persistentEntityStore.blobs#0 duplicates=false prefixing=false count=4
+  000e 807fffffffffffffff
+  0010 #10011:aa1e9d117ffe48f2
+  0011 02
+  0012 807ffffffffffffffe920010506c616e20eda0bdedba8120c485c499
+store persistentEntityStore.blobs#0#all_idx duplicates=true prefixing=true count=4
+  0e 00
+  10 00
+  11 00
+  12 00
+store persistentEntityStore.blobs#1 duplicates=false prefixing=false count=1
+  0115 01
+store persistentEntityStore.blobs#1#all_idx duplicates=true prefixing=true count=1
+  15 01
+store persistentEntityStore.blobs#2 duplicates=false prefixing=false count=0
+store persistentEntityStore.blobs#2#all_idx duplicates=true prefixing=true count=0
+store persistentEntityStore.entities#0 duplicates=false prefixing=true count=3
+  00 00
+  01 00
+  02 00
+store persistentEntityStore.entities#1 duplicates=false prefixing=true count=1
+  01 00
+store persistentEntityStore.entities#2 duplicates=false prefixing=true count=5
+  00 00
+  01 00
+  02 00
+  03 00
+  05 00
+store persistentEntityStore.entity.types duplicates=false prefixing=false count=3
+  44726f6e6500 01
+  4d697373696f6e00 00
+  576179706f696e7400 02
+store persistentEntityStore.entity.types#reverse duplicates=false prefixing=false count=3
+  00 4d697373696f6e00
+  01 44726f6e6500
+  02 576179706f696e7400
+store persistentEntityStore.link.types duplicates=false prefixing=false count=4
+  61737369676e656400 01
+  63757272656e7400 03
+  6d697373696f6e7300 02
+  776179706f696e747300 00
+store persistentEntityStore.link.types#reverse duplicates=false prefixing=false count=4
+  00 776179706f696e747300
+  01 61737369676e656400
+  02 6d697373696f6e7300
+  03 63757272656e7400
+store persistentEntityStore.links#0 duplicates=true prefixing=true count=8
+  0000 000200
+  0000 000201
+  0000 000202
+  0001 010100
+  0100 000203
+  0100 000204
+  0100 000205
+  0201 010100
+store persistentEntityStore.links#0#all_idx duplicates=true prefixing=true count=4
+  00 00
+  00 01
+  01 00
+  01 02
+store persistentEntityStore.links#0#reverse duplicates=true prefixing=true count=8
+  000200 0000
+  000201 0000
+  000202 0000
+  000203 0100
+  000204 0100
+  000205 0100
+  010100 0001
+  010100 0201
+store persistentEntityStore.links#1 duplicates=true prefixing=true count=1
+  0103 030001
+store persistentEntityStore.links#1#all_idx duplicates=true prefixing=true count=1
+  03 01
+store persistentEntityStore.links#1#reverse duplicates=true prefixing=true count=1
+  030001 0103
+store persistentEntityStore.links#2 duplicates=true prefixing=true count=0
+store persistentEntityStore.links#2#all_idx duplicates=true prefixing=true count=0
+store persistentEntityStore.links#2#reverse duplicates=true prefixing=true count=0
+store persistentEntityStore.properties#0 duplicates=false prefixing=false count=16
+  0000 82506174726f6c206e6f727468206669656c6400
+  0001 8180000199c82cc000
+  0002 8080000005
+  0004 837fffffffffffffff
+  0005 83fff8000000000000
+  0006 83000fffffffffffff
+  0007 8487
+  0009 867ff4
+  000a 87bfa00000
+  000b 825a61c5bcc3b3c582c48720eda0bdedba812061c08062204d6958654400
+  000c 888262007a00
+  000d 88807fffffff8000000380000005
+  0100 82537572766579206561737400
+  0102 8080000001
+  0200 82706174726f6c204e4f525448206669656c6400
+  0202 8080000003
+store persistentEntityStore.properties#0#all_idx duplicates=true prefixing=true count=16
+  00 00
+  00 01
+  00 02
+  01 00
+  02 00
+  02 01
+  02 02
+  04 00
+  05 00
+  06 00
+  07 00
+  09 00
+  0a 00
+  0b 00
+  0c 00
+  0d 00
+store persistentEntityStore.properties#0#value_idx0 duplicates=true prefixing=false count=3
+  706174726f6c206e6f727468206669656c6400 00
+  706174726f6c206e6f727468206669656c6400 02
+  737572766579206561737400 01
+store persistentEntityStore.properties#0#value_idx1 duplicates=true prefixing=false count=1
+  80000199c82cc000 00
+store persistentEntityStore.properties#0#value_idx10 duplicates=true prefixing=false count=1
+  bfa00000 00
+store persistentEntityStore.properties#0#value_idx11 duplicates=true prefixing=false count=1
+  7a61c5bcc3b3c582c48720eda0bdedba812061c08062206d6978656400 00
+store persistentEntityStore.properties#0#value_idx12 duplicates=true prefixing=false count=2
+  6200 00
+  7a00 00
+store persistentEntityStore.properties#0#value_idx13 duplicates=true prefixing=false count=3
+  7fffffff 00
+  80000003 00
+  80000005 00
+store persistentEntityStore.properties#0#value_idx2 duplicates=true prefixing=false count=3
+  80000001 01
+  80000003 02
+  80000005 00
+store persistentEntityStore.properties#0#value_idx3 duplicates=true prefixing=false count=0
+store persistentEntityStore.properties#0#value_idx4 duplicates=true prefixing=false count=1
+  7fffffffffffffff 00
+store persistentEntityStore.properties#0#value_idx5 duplicates=true prefixing=false count=1
+  fff8000000000000 00
+store persistentEntityStore.properties#0#value_idx6 duplicates=true prefixing=false count=1
+  000fffffffffffff 00
+store persistentEntityStore.properties#0#value_idx7 duplicates=true prefixing=false count=1
+  87 00
+store persistentEntityStore.properties#0#value_idx8 duplicates=true prefixing=false count=0
+store persistentEntityStore.properties#0#value_idx9 duplicates=true prefixing=false count=1
+  7ff4 00
+store persistentEntityStore.properties#1 duplicates=false prefixing=false count=2
+  0113 824f776c2d3200
+  0114 83c045000000000000
+store persistentEntityStore.properties#1#all_idx duplicates=true prefixing=true count=2
+  13 01
+  14 01
+store persistentEntityStore.properties#1#value_idx19 duplicates=true prefixing=false count=1
+  6f776c2d3200 01
+store persistentEntityStore.properties#1#value_idx20 duplicates=true prefixing=false count=1
+  c045000000000000 01
+store persistentEntityStore.properties#2 duplicates=false prefixing=false count=13
+  0016 8080000000
+  0017 83c04a1d70a3d70a3d
+  0018 83c035028f5c28f5c3
+  0116 8080000001
+  0117 83c04a1eb851eb851e
+  0118 83c035051eb851eb86
+  0216 8080000002
+  0217 83c04a200000000000
+  0218 83c03507ae147ae148
+  0316 8080000003
+  0317 83c04a2147ae147ae1
+  0318 83c0350a3d70a3d70b
+  0516 8080000009
+store persistentEntityStore.properties#2#all_idx duplicates=true prefixing=true count=13
+  16 00
+  16 01
+  16 02
+  16 03
+  16 05
+  17 00
+  17 01
+  17 02
+  17 03
+  18 00
+  18 01
+  18 02
+  18 03
+store persistentEntityStore.properties#2#value_idx22 duplicates=true prefixing=false count=5
+  80000000 00
+  80000001 01
+  80000002 02
+  80000003 03
+  80000009 05
+store persistentEntityStore.properties#2#value_idx23 duplicates=true prefixing=false count=4
+  c04a1d70a3d70a3d 00
+  c04a1eb851eb851e 01
+  c04a200000000000 02
+  c04a2147ae147ae1 03
+store persistentEntityStore.properties#2#value_idx24 duplicates=true prefixing=false count=4
+  c035028f5c28f5c3 00
+  c035051eb851eb86 01
+  c03507ae147ae148 02
+  c0350a3d70a3d70b 03
+store persistentEntityStore.property.custom.types duplicates=false prefixing=true count=0
+store persistentEntityStore.property.custom.types#reverse duplicates=false prefixing=true count=0
+store persistentEntityStore.property.types duplicates=false prefixing=false count=25
+  61726d656400 08
+  626174746572795f70637400 14
+  63616c6c7369676e00 13
+  636f646500 09
+  637265617465645f617400 01
+  6564676500 10
+  656d70747900 0e
+  66696c6500 11
+  696e6600 06
+  6c617400 17
+  6c6576656c00 07
+  6c6f6700 15
+  6c6f6e00 18
+  6e616d6500 00
+  6e616e00 05
+  6e6f746500 0b
+  7072696f7269747900 02
+  726174696f00 03
+  73657100 16
+  736c6f747300 0d
+  736d616c6c00 0f
+  7461677300 0c
+  7465787400 12
+  77656967687400 0a
+  7a65726f00 04
+store persistentEntityStore.property.types#reverse duplicates=false prefixing=false count=25
+  00 6e616d6500
+  01 637265617465645f617400
+  02 7072696f7269747900
+  03 726174696f00
+  04 7a65726f00
+  05 6e616e00
+  06 696e6600
+  07 6c6576656c00
+  08 61726d656400
+  09 636f646500
+  0a 77656967687400
+  0b 6e6f746500
+  0c 7461677300
+  0d 736c6f747300
+  0e 656d70747900
+  0f 736d616c6c00
+  10 6564676500
+  11 66696c6500
+  12 7465787400
+  13 63616c6c7369676e00
+  14 626174746572795f70637400
+  15 6c6f6700
+  16 73657100
+  17 6c617400
+  18 6c6f6e00
+store sequences duplicates=false prefixing=false count=7
+  626c6f622e68616e646c65732e73657175656e6365 02
+  70657273697374656e74456e7469747953746f72652e656e7469746965732e73657175656e6365732330 02
+  70657273697374656e74456e7469747953746f72652e656e7469746965732e73657175656e6365732331 01
+  70657273697374656e74456e7469747953746f72652e656e7469746965732e73657175656e6365732332 05
+  70657273697374656e74456e7469747953746f72652e656e746974792e74797065732e73657175656e6365 02
+  70657273697374656e74456e7469747953746f72652e6c696e6b2e74797065732e73657175656e6365 03
+  70657273697374656e74456e7469747953746f72652e70726f70657274792e74797065732e73657175656e6365 1018

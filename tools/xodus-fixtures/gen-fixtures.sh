@@ -19,3 +19,10 @@ for s in "${SCENARIOS[@]}"; do
   "$BIN" dump-log "$OUT/$s" > "$OUT/$s.log.txt"
   "$BIN" dump "$OUT/$s" > "$OUT/$s.dump.txt"
 done
+
+# Entity store fixture (M7).
+E=../../crates/turbine/tests/fixtures/xodus/entity
+"$BIN" gen-entity "$E"
+rm -rf "$E/xd.lck" "$E/blobs/blob-tmp-dir"
+"$BIN" dump-entities "$E" > "$E.entities.txt"
+"$BIN" dump "$E" > "$E.dump.txt"

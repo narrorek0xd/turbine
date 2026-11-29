@@ -186,7 +186,8 @@ fun genEnv(dir: String, scenario: String) {
 fun <T> onCopy(dir: File, body: (File) -> T): T {
     val tmp = Files.createTempDirectory("xodus-dump").toFile()
     try {
-        dir.listFiles()!!.filter { it.isFile && it.name != "xd.lck" }.forEach { it.copyTo(File(tmp, it.name)) }
+        dir.copyRecursively(tmp, overwrite = true)
+        File(tmp, "xd.lck").delete()
         return body(tmp)
     } finally {
         tmp.deleteRecursively()

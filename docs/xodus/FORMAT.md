@@ -154,3 +154,30 @@ A new environment starts with an empty MetaTree root (`82 81 82 80 81`: type 2, 
 2. Files with more than `100 − gc.minUtilization` % free, most free first, are taken until the total free share of the candidates drops to that limit.
 3. One write transaction walks every store, the profile store and the MetaTree, rewrites every reachable page/node in the chosen files, resets their entries to 0, saves the profile and commits.
 4. A cleaned file is deleted once no snapshot older than the cleaning commit is alive and `gc.filesDeletionDelay` has passed. Deleted files leave gaps in the address space (section 2.1).
+
+## 7. Entity store, v1 format (verified in M7: content identical with Java)
+
+Prefix `<s>.` = store name and a dot (`persistentEntityStore.` by default); `<t>` = entity type id. Encodings: `Lc` = `LongBinding` compressed, `Ic` = `IntegerBinding` compressed, `Str` = `StringBinding`, `PK` = `PropertyKey` = `Lc(localId) Ic(fieldId)`.
+
+| Store | Tree | Key → value |
+|---|---|---|
+| `sequences` (no prefix) | BTree | raw UTF-8 name → `Lc(last value)` |
+| `<s>.entity.types`, `<s>.property.types`, `<s>.link.types` | BTree | `Str(name)` → `Ic(id)`; `#reverse`: `Ic(id)` → `Str(name)` |
+| `<s>.property.custom.types` (+ `#reverse`) | Patricia | custom Java types (empty; unsupported) |
+| `<s>.entities#<t>` | Patricia | `Lc(localId)` → `Ic(0)` |
+| `<s>.properties#<t>` | BTree | `PK(localId, propId)` → `type ^ 0x80` + value |
+| `<s>.properties#<t>#all_idx` | Patricia dup | `Ic(propId)` → `Lc(localId)` |
+| `<s>.properties#<t>#value_idx<propId>` | BTree dup | value without type (strings lower-cased, one entry per set item) → `Lc(localId)` |
+| `<s>.links#<t>` | Patricia dup | `PK(localId, linkId)` → `Ic(linkId) Ic(targetType) Lc(targetLocal)` |
+| `<s>.links#<t>#reverse` | Patricia dup | the same pairs reversed |
+| `<s>.links#<t>#all_idx` | Patricia dup | `Ic(linkId)` → `Lc(localId)` |
+| `<s>.blobs#<t>` | BTree | `PK(localId, blobId)` → `Lc(handle)` [+ varint size + bytes if inline] |
+| `<s>.blobs#<t>#all_idx` | Patricia dup | `Ic(blobId)` → `Lc(localId)` |
+| `<s>.blobFileLengths` | Patricia | `Lc(handle)` → `Lc(length)` |
+| `<s>.----internal.settings----` | BTree | `Str` → `Str` (8 keys in a new store) |
+
+Sequences: `<s>.entity.types.sequence`, `<s>.property.types.sequence`, `<s>.link.types.sequence`, `<s>.entities.sequences#<t>`, `blob.handles.sequence`; all start at 0.
+
+Property types: 0 int (4 B), 1 long (8 B), 2 string (`Str`), 3 double, 4 byte (`^0x80`), 5 bool, 6 short, 7 float (signed float encodings, section 1.4), 8 set (`item type ^ 0x80`, then the items in Java order).
+
+Blob handles: `i64::MAX` empty, `i64::MAX − 1` inline (≤ `maxInPlaceBlobSize` = 10 000 bytes), otherwise a file `blobs/<bytes of the handle in hex from the most significant one, all but the last as directories>.blob`; `blobs/version` = big-endian int 1. String blobs use `UTFUtil.writeUTF`.

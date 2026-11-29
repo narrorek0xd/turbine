@@ -13,6 +13,9 @@ use std::sync::OnceLock;
 use turbine::xodus::codec::{encode_i32, write_string};
 use turbine::xodus::{EnvConfig, Environment, Error, StoreConfig};
 
+#[path = "common/xodus_entity.rs"]
+mod entity_common;
+
 fn tools_dir() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tools/xodus-fixtures")
 }
@@ -376,4 +379,52 @@ fn java_lock_excludes_rust() {
         .unwrap()
         .close()
         .unwrap();
+}
+
+/// M7: Java's `PersistentEntityStore` reads a store written by Rust (the
+/// replay of the Java `entity` scenario) with the same result as the Java
+/// original, opening it read-write (Java's init and refactoring checks run).
+#[test]
+fn java_reads_rust_entity_store() {
+    let tmp = tempfile::tempdir().unwrap();
+    entity_common::replay_entity_scenario(tmp.path());
+    let out = java(&["verify-entity", tmp.path().to_str().unwrap()])
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "{stderr}");
+    let expected = std::fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/xodus/entity.entities.txt"),
+    )
+    .unwrap();
+    assert_eq!(String::from_utf8(out.stdout).unwrap(), expected);
+}
+
+/// File blobs with handles ≥ 256 live in sub-directories; Java finds them.
+#[test]
+fn java_reads_rust_blob_vault_layout() {
+    use turbine::xodus::PersistentEntityStore;
+    let tmp = tempfile::tempdir().unwrap();
+    let store = PersistentEntityStore::open(
+        tmp.path(),
+        entity_common::STORE_NAME,
+        entity_common::config(false),
+    )
+    .unwrap();
+    store
+        .write(|tx| {
+            for i in 0..300usize {
+                let e = tx.new_entity("Chunk")?;
+                e.set_blob("data", &entity_common::blob_bytes(10_001 + i, i))?;
+            }
+            Ok(())
+        })
+        .unwrap();
+    let ours = store.read(entity_common::dump_txn).unwrap();
+    store.close().unwrap();
+    assert!(tmp.path().join("blobs/1/2b.blob").exists()); // handle 0x12b = 299
+    assert_eq!(
+        java_ok(&["dump-entities", tmp.path().to_str().unwrap()]),
+        ours
+    );
 }
