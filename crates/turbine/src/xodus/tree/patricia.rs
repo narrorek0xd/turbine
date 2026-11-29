@@ -751,6 +751,13 @@ fn put_node(
         node.value = Some(Bytes::copy_from_slice(value));
         return Ok(added);
     }
+    if node.key.is_empty() && node.value.is_none() && node.children.len() == 0 {
+        // An empty node (the empty root) takes the whole key, like Java.
+        node.key = Bytes::copy_from_slice(rest);
+        node.value = Some(Bytes::copy_from_slice(value));
+        node.children = Children::None;
+        return Ok(true);
+    }
     let b = rest[0];
     let list = mem_children(node);
     match list.binary_search_by_key(&b, |(x, _)| *x) {
@@ -770,53 +777,72 @@ fn put_node(
     }
 }
 
+/// Outcome of a deletion below a node.
+enum Deleted {
+    NotFound,
+    Done,
+    /// The node lost its value and has no children: its parent removes it.
+    RemoveMe,
+}
+
+/// Merges a node with its only child (Java: `mergeWithSingleChild`).
+fn merge_with_single_child(log: &LogReader, node: &mut Node, expired: &mut Vec<u64>) -> Result<()> {
+    let (b, child) = node.children.get(0);
+    if let PChild::Saved(a) = child {
+        expired.push(a);
+    }
+    let g = resolve(log, &child)?;
+    let mut key = Vec::with_capacity(node.key.len() + 1 + g.key.len());
+    key.extend_from_slice(&node.key);
+    key.push(b);
+    key.extend_from_slice(&g.key);
+    *node = Node {
+        key: key.into(),
+        value: g.value,
+        children: g.children,
+    };
+    Ok(())
+}
+
+/// Deletion with the rules of Java's `PatriciaTreeMutable.deleteImpl`.
 fn delete_node(
     log: &LogReader,
     node: &mut Node,
     rest: &[u8],
     expired: &mut Vec<u64>,
-) -> Result<bool> {
+) -> Result<Deleted> {
     let Some(rest) = rest.strip_prefix(node.key.as_ref()) else {
-        return Ok(false);
+        return Ok(Deleted::NotFound);
     };
     if rest.is_empty() {
-        return Ok(node.value.take().is_some());
+        if node.value.is_none() {
+            return Ok(Deleted::NotFound);
+        }
+        if node.children.len() == 0 {
+            return Ok(Deleted::RemoveMe);
+        }
+        node.value = None;
+        if node.children.len() == 1 {
+            merge_with_single_child(log, node, expired)?;
+        }
+        return Ok(Deleted::Done);
     }
     let b = rest[0];
     let list = mem_children(node);
     let Ok(i) = list.binary_search_by_key(&b, |(x, _)| *x) else {
-        return Ok(false);
+        return Ok(Deleted::NotFound);
     };
     let child = child_mut(log, &mut list[i].1, expired)?;
-    if !delete_node(log, child, &rest[1..], expired)? {
-        return Ok(false);
-    }
-    if child.value.is_none() {
-        match child.children.len() {
-            0 => {
-                list.remove(i);
+    match delete_node(log, child, &rest[1..], expired)? {
+        Deleted::RemoveMe => {
+            list.remove(i);
+            if node.value.is_none() && node.children.len() == 1 {
+                merge_with_single_child(log, node, expired)?;
             }
-            1 => {
-                // A node without value and a single child merges with it.
-                let (b2, grand) = child.children.get(0);
-                if let PChild::Saved(a) = grand {
-                    expired.push(a);
-                }
-                let g = resolve(log, &grand)?;
-                let mut key = Vec::with_capacity(child.key.len() + 1 + g.key.len());
-                key.extend_from_slice(&child.key);
-                key.push(b2);
-                key.extend_from_slice(&g.key);
-                *child = Node {
-                    key: key.into(),
-                    value: g.value,
-                    children: g.children,
-                };
-            }
-            _ => {}
+            Ok(Deleted::Done)
         }
+        other => Ok(other),
     }
-    Ok(true)
 }
 
 /// A Patricia tree being modified in a write transaction.
@@ -887,8 +913,19 @@ impl PatriciaMut {
             return Ok(false);
         }
         let root = Arc::make_mut(&mut self.root);
-        let removed = delete_node(log, root, key, &mut self.expired)?;
-        debug_assert!(removed);
+        match delete_node(log, root, key, &mut self.expired)? {
+            Deleted::NotFound => {
+                return Err(Error::Corrupted(
+                    "key found by lookup but not by delete".into(),
+                ));
+            }
+            Deleted::Done => {}
+            Deleted::RemoveMe => {
+                // The root has no parent: it keeps existing, empty.
+                root.value = None;
+                root.key = Bytes::new();
+            }
+        }
         self.size -= 1;
         self.modified = true;
         Ok(true)
@@ -1021,10 +1058,13 @@ impl PatriciaSaver<'_, '_> {
 
     /// Saves the children of `node` and encodes it: `(body, type bits)`.
     fn body(&mut self, node: &Node) -> Result<(Vec<u8>, u8)> {
-        let mut children = Vec::with_capacity(node.children.len());
-        for i in 0..node.children.len() {
+        // Java pushes the unsaved children on a stack and saves the top
+        // first: children are written from the largest first byte down.
+        let n = node.children.len();
+        let mut children = vec![(0u8, 0u64); n];
+        for i in (0..n).rev() {
             let (b, c) = node.children.get(i);
-            children.push((b, self.node(&c)?));
+            children[i] = (b, self.node(&c)?);
         }
         let mut bits = 0;
         let mut out = Vec::new();

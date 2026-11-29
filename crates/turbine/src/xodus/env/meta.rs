@@ -12,13 +12,14 @@
 //! * structure id (`LongBinding` compressed) → varint root address of the
 //!   store's tree.
 
-use crate::xodus::codec::{read_str, read_varint, write_compressed_u64, write_string};
+use crate::xodus::codec::{
+    read_str, read_varint, write_compressed_u64, write_string, write_varint,
+};
 use crate::xodus::error::{Error, Result};
 use crate::xodus::logfile::{DATABASE_ROOT_TYPE, LogReader, Loggable};
 use crate::xodus::tree::{Tree, TreeKind};
 
 /// Structure id of the MetaTree.
-#[allow(dead_code)] // used by the writer (M5)
 pub(crate) const META_TREE_ID: u32 = 1;
 /// Name of the GC utilization profile store, hidden from store listings.
 pub(crate) const UTILIZATION_PROFILE_STORE: &str = "exodus.gc.up";
@@ -76,6 +77,48 @@ pub(crate) struct StoreMeta {
     pub name: String,
     pub structure_id: u32,
     pub kind: TreeKind,
+}
+
+/// MetaTree key of a store name (`StringBinding`).
+pub(crate) fn store_name_key(name: &str) -> Vec<u8> {
+    let mut k = Vec::with_capacity(name.len() + 1);
+    write_string(&mut k, Some(name));
+    k
+}
+
+/// MetaTree key of a structure id (`LongBinding` compressed).
+pub(crate) fn structure_id_key(structure_id: u32) -> Vec<u8> {
+    let mut k = Vec::with_capacity(5);
+    write_compressed_u64(&mut k, u64::from(structure_id));
+    k
+}
+
+/// `TreeMetaInfo` value: flags, varint 0 (legacy), varint structure id.
+pub(crate) fn encode_tree_meta(kind: TreeKind, structure_id: u32) -> Vec<u8> {
+    let mut v = Vec::with_capacity(7);
+    let mut flags = 0;
+    if kind.duplicates {
+        flags |= DUPLICATES_BIT;
+    }
+    if kind.prefixing {
+        flags |= KEY_PREFIXING_BIT;
+    }
+    v.push(flags);
+    write_varint(&mut v, 0);
+    write_varint(&mut v, u64::from(structure_id));
+    v
+}
+
+/// `DatabaseRoot` record data.
+pub(crate) fn encode_database_root(meta_root: u64, last_structure_id: u32) -> Vec<u8> {
+    let mut d = Vec::with_capacity(12);
+    write_varint(&mut d, meta_root);
+    write_varint(&mut d, u64::from(last_structure_id));
+    write_varint(
+        &mut d,
+        meta_root + u64::from(last_structure_id) + MAGIC_DIFF,
+    );
+    d
 }
 
 /// Parses a `TreeMetaInfo` value; `None` unless it is exactly

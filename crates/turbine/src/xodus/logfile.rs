@@ -20,14 +20,13 @@
 // Parts of the reader are only used by the environment from M4 on.
 #![allow(dead_code)]
 
-mod metadata;
+pub(crate) mod metadata;
 mod mmap;
 #[cfg(test)]
 mod tests;
 mod writer;
 
 pub(crate) use metadata::StartupMetadata;
-#[allow(unused_imports)] // used by write transactions later in M5
 pub(crate) use writer::LogWriter;
 
 use super::codec::read_varint;

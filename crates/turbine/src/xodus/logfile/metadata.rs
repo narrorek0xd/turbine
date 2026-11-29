@@ -82,7 +82,6 @@ impl StartupMetadata {
     }
 
     /// Serializes like `StartupMetadata.serialize`.
-    #[allow(dead_code)] // used by the writer (M5)
     pub(crate) fn serialize(&self) -> [u8; FILE_SIZE] {
         let mut b = [0u8; FILE_SIZE];
         b[8..16].copy_from_slice(&self.version.to_be_bytes());

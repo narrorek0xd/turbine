@@ -91,24 +91,61 @@ impl Store {
         StoreConfig::from_kind(self.kind)
     }
 
-    #[allow(dead_code)] // used by write transactions (M5)
     pub(crate) fn structure_id(&self) -> u32 {
         self.structure_id
     }
 
-    /// The store's tree as of `txn`'s snapshot.
-    fn tree<'t>(&self, txn: &'t Transaction<'_>) -> Result<Tree<'t>> {
+    pub(crate) fn kind(&self) -> TreeKind {
+        self.kind
+    }
+
+    fn check(&self, txn: &Transaction<'_>) -> Result<()> {
         if txn.env_id() != self.env_id {
             return Err(Error::InvalidArgument(format!(
                 "store '{}' belongs to another environment",
                 self.name
             )));
         }
-        let log = txn.environment().log();
-        let Some(meta) = txn.meta_tree()? else {
-            return Tree::open(log, self.kind, None);
-        };
-        Tree::open(log, self.kind, meta.root_address(self.structure_id)?)
+        Ok(())
+    }
+
+    /// The store's tree as `txn` sees it (including its own changes).
+    fn tree<'t>(&self, txn: &'t Transaction<'_>) -> Result<Tree<'t>> {
+        self.check(txn)?;
+        txn.tree_view(self)
+    }
+
+    /// Puts a pair (Java: `put`). Without duplicates an existing value is
+    /// replaced; with duplicates the value is added to the key's values.
+    /// Returns `true` if the store changed.
+    pub fn put(&self, txn: &Transaction<'_>, key: &[u8], value: &[u8]) -> Result<bool> {
+        self.check(txn)?;
+        txn.with_tree_mut(self, |log, kind, t| t.put(log, kind, key, value))
+    }
+
+    /// Puts the pair only if `key` has no value yet (Java: `add`). Returns
+    /// `true` if it was added.
+    pub fn add(&self, txn: &Transaction<'_>, key: &[u8], value: &[u8]) -> Result<bool> {
+        if self.get(txn, key)?.is_some() {
+            return Ok(false);
+        }
+        self.put(txn, key, value)
+    }
+
+    /// Deletes `key` with all its values (Java: `delete`). Returns `true` if
+    /// it existed.
+    pub fn delete(&self, txn: &Transaction<'_>, key: &[u8]) -> Result<bool> {
+        self.check(txn)?;
+        txn.with_tree_mut(self, |log, kind, t| Ok(t.delete(log, kind, key, None)? > 0))
+    }
+
+    /// Deletes one (`key`, `value`) pair (Java: `Cursor.deleteCurrent` on that
+    /// pair). Returns `true` if it existed.
+    pub fn delete_pair(&self, txn: &Transaction<'_>, key: &[u8], value: &[u8]) -> Result<bool> {
+        self.check(txn)?;
+        txn.with_tree_mut(self, |log, kind, t| {
+            Ok(t.delete(log, kind, key, Some(value))? > 0)
+        })
     }
 
     /// First value of `key` (Java: `get`).
