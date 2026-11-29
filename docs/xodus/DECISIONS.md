@@ -1,0 +1,25 @@
+# Decisions
+
+## Framework conventions adopted by `turbine::xodus` (M0 review)
+
+- **Edition 2024**, no workspace-level `[workspace.dependencies]`, no lints table, no `rust-toolchain`; dependencies declared directly in `crates/turbine/Cargo.toml`.
+- **Module layout:** flat `foo.rs` files (no `mod.rs`). So the module is `src/xodus.rs` + `src/xodus/*.rs`, submodules with children follow the same pattern (`xodus/logfile.rs` + `xodus/logfile/mmap.rs`).
+- **Errors:** `thiserror` 2; one enum per area in `src/error.rs`, aggregated by `TurbineError` with `#[from]` variants. `xodus::Error` stays a separate type in `xodus/error.rs`; `TurbineError::Xodus(#[from] xodus::Error)` exists only with the `xodus` feature.
+- **Re-exports:** `lib.rs` declares `pub mod` for each area, re-exports the main types at the crate root and in `turbine::prelude`. `turbine::xodus` is reached as `turbine::xodus::...` (spec §0); its types are **not** added to the root or the prelude, so names like `Error`/`Result`/`Environment` do not collide with framework names.
+- **Logging:** the framework uses the `log` facade (`log::info!` etc.), apps install `simple_logger`. `turbine::xodus` therefore uses `log`, **not** `tracing` (spec §3 lists `tracing`; the "use what the framework uses" rule wins). `log` is already a non-optional dependency, so nothing new is added.
+- **Docs:** every public item has a `///` comment; module docs as `//!`. The framework does not use `docsrs`/`doc(cfg)`, so neither does `xodus` (spec §9 makes it conditional). `[package.metadata.docs.rs] all-features = true` is set so docs.rs would render the module.
+- **No forbid(unsafe_code)** in the crate; `xodus.rs` has `#![deny(unsafe_code)]`, only `xodus/logfile/mmap.rs` has `#![allow(unsafe_code)]`.
+- **Tests:** unit tests in `#[cfg(test)] mod tests` at the bottom of the file; integration tests in `crates/turbine/tests/*.rs`. Examples are `NN_name.rs` with a `//!` header, logging set up with `simple_logger`. The xodus example keeps the name required by the spec (`xodus_entity_store.rs`).
+- **Threads:** the framework promises "no hidden background threads" (README, `lib.rs` docs). The Xodus GC thread is controlled by `EnvConfig::gc_enabled`, documented, and `env.gc()` gives manual control. The default stays `true` to match Xodus (spec §1.8); M6 revisits this if it clashes with the deterministic runtime.
+
+## Build / dependency decisions
+
+- **Reference version:** Xodus **3.1.108** / `release-3.1 @ 1fc4631` (see `REFERENCE.md`, confirmed by the owner).
+- **Unchanged tree without the feature (verified 2026-11-29):** `cargo tree -p turbine -e normal,build,features` and `cargo tree --workspace -e normal,build,features` are byte-identical before and after M0 (snapshot in `cargo-tree-without-xodus.txt`). Dev-dependencies (`tempfile`, `proptest`, `pretty_assertions`) are new; Cargo cannot make dev-dependencies optional, and they never reach downstream users.
+- **`parking_lot` 0.12, not 0.13:** 0.13 pulls `parking_lot_core 0.10`, which needs `libc ≥ 0.2.191`. Cargo resolves one `libc` for the whole lockfile, so that bumped `libc` for iceoryx2 even without the feature. 0.12 uses `parking_lot_core 0.9.12`, already in the lockfile; `libc` stays pinned at 0.2.189.
+- **`smallvec` 1.15:** the latest version on crates.io is 2.0.0-beta; spec asks for the newest *stable*.
+- **`nix`** is a `cfg(unix)` target dependency: every target platform is unix, and the `xd.lck` lock is `fcntl`-based.
+- **`TurbineError::Xodus` variant:** behind `#[cfg(feature = "xodus")]`. `TurbineError` is not `#[non_exhaustive]`, so downstream crates that match on it exhaustively need a wildcard arm once some crate in the graph enables `xodus`. That is unavoidable with a feature-gated `From`; documented here.
+- **Dev-dependencies `criterion` and `loom`** are added when first used (M5 for loom, M9 for criterion), so their large trees do not slow down every test build before then.
+- **Fixtures project** (`tools/xodus-fixtures`): Gradle 8.14.4 wrapper, Kotlin 2.2.21, JVM toolchain 21 (auto-provisioned through foojay), `slf4j-simple` for Xodus logs. `kotlin-logging-jvm` is `compileOnly`, because Xodus' public classes extend `KLogging` but the POM scopes it as runtime.
+- **Pre-existing lint debt:** `cargo clippy -D warnings` and `cargo fmt --check` already failed on `master` before M0 (`runtime.rs:266` collapsible_if, rustfmt diffs in `database.rs`, `lib.rs`, `runtime.rs`, `tests/integration_tests.rs`). Fixed in a separate, purely mechanical commit before M0, so every milestone can meet the acceptance gates.

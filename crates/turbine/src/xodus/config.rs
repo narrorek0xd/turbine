@@ -1,0 +1,66 @@
+//! Configuration of environments and entity stores.
+//!
+//! Defaults mirror Xodus' `EnvironmentConfig` / `PersistentEntityStoreConfig`
+//! default values so that files written here look like files written by Java
+//! with default settings.
+
+/// Configuration of an [`Environment`](crate::xodus) (Java: `EnvironmentConfig`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct EnvConfig {
+    /// Size of a single `.xd` file in bytes (Java: `log.fileSize`, KiB there).
+    pub log_file_size: u64,
+    /// Log page size in bytes (Java: `log.cachePageSize`).
+    pub page_size: u32,
+    /// Open the environment read-only.
+    pub read_only: bool,
+    /// Max entries in a BTree page (Java: `tree.maxPageSize`).
+    pub tree_max_page_size: u32,
+    /// Max entries in a duplicates sub-tree page (Java: `tree.dupMaxPageSize`).
+    pub tree_dup_max_page_size: u32,
+    /// Run the background GC thread (Java: `gc.enabled`).
+    pub gc_enabled: bool,
+    /// Minimum file utilization in percent below which GC cleans a file
+    /// (Java: `gc.minUtilization`).
+    pub gc_min_utilization: u32,
+    /// Number of the most recent files GC never touches (Java: `gc.filesDelta`).
+    pub gc_files_delta: u32,
+}
+
+impl Default for EnvConfig {
+    fn default() -> Self {
+        Self {
+            log_file_size: 8 * 1024 * 1024,
+            page_size: 64 * 1024,
+            read_only: false,
+            tree_max_page_size: 128,
+            tree_dup_max_page_size: 8,
+            gc_enabled: true,
+            gc_min_utilization: 50,
+            gc_files_delta: 3,
+        }
+    }
+}
+
+/// Configuration of a `PersistentEntityStore` (Java: `PersistentEntityStoreConfig`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct EntityStoreConfig {
+    /// Environment configuration used when the store opens its own environment.
+    pub env: EnvConfig,
+    /// Blobs up to this size are stored inline in the log
+    /// (Java: `maxInPlaceBlobSize`).
+    pub max_in_place_blob_size: u32,
+    /// Enable the query result cache.
+    pub caching_enabled: bool,
+}
+
+impl Default for EntityStoreConfig {
+    fn default() -> Self {
+        Self {
+            env: EnvConfig::default(),
+            max_in_place_blob_size: 10_000,
+            caching_enabled: true,
+        }
+    }
+}

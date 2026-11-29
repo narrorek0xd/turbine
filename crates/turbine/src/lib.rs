@@ -25,6 +25,8 @@ pub mod pubsub;
 pub mod qos;
 pub mod runtime;
 pub mod service;
+#[cfg(feature = "xodus")]
+pub mod xodus;
 
 pub use clock::{Clock, Time};
 pub use context::{NodeMetadata, TurbineContext, TurbineContextBuilder};

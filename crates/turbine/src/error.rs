@@ -33,6 +33,11 @@ pub enum TurbineError {
     #[error("Runtime error: {0}")]
     Runtime(#[from] RuntimeError),
 
+    /// Xodus-compatible storage engine error (feature `xodus`).
+    #[cfg(feature = "xodus")]
+    #[error("Xodus error: {0}")]
+    Xodus(#[from] crate::xodus::Error),
+
     /// Underlying iceoryx transport error.
     #[error("Iceoryx transport error: {0}")]
     Iceoryx(String),
