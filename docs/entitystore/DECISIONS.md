@@ -135,7 +135,7 @@ Public additions: `StoreTransaction::{find, find_range, find_starting_with, find
 - **Benchmarks**: `criterion` 0.8 as a dev-dependency (without default features: no plotting, no rayon), bench `entitystore` with `required-features`; the same workloads in Java as `xodus-fixtures bench`. Results and method in `BENCH.md`. Two cursor hot spots found by profiling were fixed (BTree `next_dup` and page-path steps without cloning; Patricia cursor frames share in-memory nodes through `Arc`).
 - **`roaring` removed** from the `entitystore` feature (unused, see M8). The tree without the feature is unchanged.
 
-## M10 — node integration: PROPOSAL (awaiting approval, not implemented)
+## M10 — node integration (proposal approved as written on 2026-11-29, implemented)
 
 ### What the framework offers today
 
@@ -167,3 +167,10 @@ Public additions: `StoreTransaction::{find, find_range, find_starting_with, find
 - (a) store-specific, feature-gated API as above (recommended) or a generic resource API in the framework;
 - (b) GC through `GcNode` (recommended) or the background thread by default;
 - (c) whether to add the example to `turbine_example_app`.
+
+### Implementation notes (M10)
+
+- As proposed: `TurbineContextBuilder::entity_store`, `TurbineExecutor::with_entity_store`, `TurbineContext::entity_store`, `ContextError::NoEntityStore`, and `entitystore::node::GcNode`, all behind `#[cfg(feature = "entitystore")]`; the executor hands the store to every context through a private `NodeEnv`. Without the feature the API and the dependency tree are unchanged.
+- One addition found by the test: `TurbineExecutor::spin` drops the executor's handle to the store when it returns (the nodes are consumed too), otherwise `Arc::try_unwrap` after `spin` could never succeed.
+- `tests/entitystore_node.rs`: writer and reader nodes plus a GC node in one executor (the reader checks on every loop that it sees a prefix of the committed samples and stops the executor when it has all 50; the store is then closed and reopened), the `NoEntityStore` error, and a context built with the builder.
+- `turbine_example_app` feature `entitystore`: `MissionLogNode` stores `imu_alert` events as `Alert` entities in `$TMPDIR/turbine-example-app-store`; Java's `dump-entities` reads them and `verify-no-refactoring` leaves the store unchanged.

@@ -5,9 +5,14 @@
 //! - Parameter declaration, retrieval, and validation
 //! - Event notification and listeners
 //! - Graceful shutdown
+//! - With the `entitystore` feature: alerts recorded in an embedded,
+//!   Xodus-compatible entity store by a mission log node
 
 use log::{info, warn};
 use turbine::prelude::*;
+
+#[cfg(feature = "entitystore")]
+mod mission_log;
 
 /// Strongly typed IMU sensor reading transferred via zero-copy shared memory.
 #[derive(Debug, Default, Clone, Copy, PartialEq, PlacementDefault, ZeroCopySend)]
@@ -203,6 +208,28 @@ fn main() -> Result<(), TurbineError> {
     let mut imu_node = ImuSensorNode::new(imu_ctx.clone())?;
     let mut controller_node = RobotControllerNode::new(controller_ctx.clone())?;
 
+    // Optional mission log sharing an entity store (feature `entitystore`).
+    #[cfg(feature = "entitystore")]
+    let (store, log_ctx, mut log_node) = {
+        use std::sync::Arc;
+        use turbine::entitystore::{EntityStoreConfig, PersistentEntityStore};
+        let dir = std::env::temp_dir().join("turbine-example-app-store");
+        info!("[Main] Mission log store: {}", dir.display());
+        let mut config = EntityStoreConfig::default();
+        config.env.gc_background_thread = false;
+        let store = Arc::new(PersistentEntityStore::open(
+            &dir,
+            "persistentEntityStore",
+            config,
+        )?);
+        let log_ctx = TurbineContext::builder("mission_log_node")
+            .namespace("robot1")
+            .entity_store(store.clone())
+            .build()?;
+        let log_node = mission_log::MissionLogNode::new(log_ctx.clone())?;
+        (store, log_ctx, log_node)
+    };
+
     // 3. Create a service client to calibrate sensor
     let client = controller_ctx.create_service_client::<CalibrateReq, CalibrateRes>(
         "calibrate_imu",
@@ -213,6 +240,8 @@ fn main() -> Result<(), TurbineError> {
     for _ in 0..3 {
         TurbineRuntime::spin_once(&mut imu_node)?;
         TurbineRuntime::spin_once(&mut controller_node)?;
+        #[cfg(feature = "entitystore")]
+        TurbineRuntime::spin_once(&mut log_node)?;
     }
 
     // 4. Perform service call
@@ -235,6 +264,8 @@ fn main() -> Result<(), TurbineError> {
     for _ in 0..3 {
         TurbineRuntime::spin_once(&mut imu_node)?;
         TurbineRuntime::spin_once(&mut controller_node)?;
+        #[cfg(feature = "entitystore")]
+        TurbineRuntime::spin_once(&mut log_node)?;
     }
 
     // 6. Graceful shutdown
@@ -244,6 +275,17 @@ fn main() -> Result<(), TurbineError> {
 
     imu_node.on_shutdown()?;
     controller_node.on_shutdown()?;
+
+    #[cfg(feature = "entitystore")]
+    {
+        log_ctx.request_shutdown();
+        log_node.on_shutdown()?;
+        drop(log_node);
+        drop(log_ctx);
+        if let Ok(store) = std::sync::Arc::try_unwrap(store) {
+            store.close()?;
+        }
+    }
 
     info!("=== Example Application Finished Successfully ===");
     Ok(())

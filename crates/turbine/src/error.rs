@@ -61,6 +61,11 @@ pub enum ContextError {
     /// Node initialization failed in iceoryx backend.
     #[error("Iceoryx node initialization failed: {0}")]
     NodeInitFailed(String),
+
+    /// No entity store was given to this context (feature `entitystore`).
+    #[cfg(feature = "entitystore")]
+    #[error("No entity store was given to the context")]
+    NoEntityStore,
 }
 
 /// Errors related to Publish/Subscribe operations.

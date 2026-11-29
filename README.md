@@ -156,6 +156,8 @@ store.write(|tx| {
 })?;
 ```
 
+Nodes of one process share one store: `TurbineExecutor::new().with_entity_store(Arc::new(store))`, then `context.entity_store()?` in `TurbineNode::new`; `entitystore::node::GcNode` runs the garbage collector on the executor's schedule. `turbine_example_app` shows it with `--features entitystore`.
+
 ---
 
 ## 5. Queue and Timeout Semantics

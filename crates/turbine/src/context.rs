@@ -36,6 +36,8 @@ struct TurbineContextInner {
     clock: Clock,
     parameters: ParameterStore,
     shutdown: AtomicBool,
+    #[cfg(feature = "entitystore")]
+    entity_store: Option<Arc<crate::entitystore::PersistentEntityStore>>,
 }
 
 /// The central context owning and managing node communication resources.
@@ -73,6 +75,20 @@ impl TurbineContext {
     /// Access the monotonic clock.
     pub fn clock(&self) -> &Clock {
         &self.inner.clock
+    }
+
+    /// The entity store shared by the nodes of this process (feature
+    /// `entitystore`): given with [`TurbineContextBuilder::entity_store`] or
+    /// [`TurbineExecutor::with_entity_store`](crate::TurbineExecutor::with_entity_store).
+    /// Returns [`ContextError::NoEntityStore`] if none was given.
+    #[cfg(feature = "entitystore")]
+    pub fn entity_store(
+        &self,
+    ) -> Result<Arc<crate::entitystore::PersistentEntityStore>, TurbineError> {
+        self.inner
+            .entity_store
+            .clone()
+            .ok_or_else(|| ContextError::NoEntityStore.into())
     }
 
     /// Check if context shutdown has been requested.
@@ -387,6 +403,8 @@ impl TurbineContext {
 pub struct TurbineContextBuilder {
     node_name: String,
     namespace: String,
+    #[cfg(feature = "entitystore")]
+    entity_store: Option<Arc<crate::entitystore::PersistentEntityStore>>,
 }
 
 impl TurbineContextBuilder {
@@ -395,12 +413,21 @@ impl TurbineContextBuilder {
         Self {
             node_name: node_name.into(),
             namespace: String::new(),
+            #[cfg(feature = "entitystore")]
+            entity_store: None,
         }
     }
 
     /// Set the namespace prefix for the node.
     pub fn namespace<NS: Into<String>>(mut self, namespace: NS) -> Self {
         self.namespace = namespace.into();
+        self
+    }
+
+    /// Give the node access to a shared entity store (feature `entitystore`).
+    #[cfg(feature = "entitystore")]
+    pub fn entity_store(mut self, store: Arc<crate::entitystore::PersistentEntityStore>) -> Self {
+        self.entity_store = Some(store);
         self
     }
 
@@ -438,6 +465,8 @@ impl TurbineContextBuilder {
             clock: Clock::new(),
             parameters: ParameterStore::new(),
             shutdown: AtomicBool::new(false),
+            #[cfg(feature = "entitystore")]
+            entity_store: self.entity_store,
         };
 
         Ok(TurbineContext {

@@ -89,6 +89,7 @@
 //! * `entity` — the entity store in Xodus' default "v1" format: tables per
 //!   entity type for properties, value indexes, links and blobs, sequences,
 //!   name dictionaries, the blob vault, the query engine and its cache.
+//! * [`node`] — sharing a store between turbine nodes, and [`node::GcNode`].
 //!
 //! The on-disk format is described in `docs/entitystore/FORMAT.md`; where
 //! the original specification was wrong, `SPEC-ERRATA.md` records what Xodus
@@ -109,6 +110,7 @@ pub(crate) mod entity;
 pub(crate) mod env;
 pub mod error;
 pub(crate) mod logfile;
+pub mod node;
 pub(crate) mod tree;
 
 pub use config::{EntityStoreConfig, EnvConfig};
