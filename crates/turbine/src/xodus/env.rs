@@ -439,13 +439,19 @@ fn open_writer(
     root: Option<DatabaseRoot>,
 ) -> Result<(WriterState, DatabaseRoot)> {
     let metadata = log.metadata().cloned();
-    if let Some(r) = root {
+    let closed = metadata.as_ref().is_some_and(|m| m.correctly_closed);
+    if let Some(r) = root
+        && !closed
+    {
+        // Everything after the last complete commit is discarded, including
+        // bytes on disk that are not covered by a hash (they are beyond the
+        // reader's high address but still in the file).
         let end = log.read(r.address)?.end;
-        if log.high_address() > end {
+        let disk_end = log.files().last().map_or(0, |(a, len)| a + len);
+        if disk_end > end {
             log::warn!(
-                "xodus: recovering {}: discarding log after the last commit ({} -> {end})",
-                dir.display(),
-                log.high_address()
+                "xodus: recovering {}: discarding log after the last commit ({disk_end} -> {end})",
+                dir.display()
             );
             truncate_log(dir, log, end)?;
         }

@@ -25,8 +25,11 @@ fun main(args: Array<String>) {
             "dump" -> print(onCopy(File(arg(args, 1))) { dumpEnv(it) })
             "dump-log" -> print(dumpLog(File(arg(args, 1))))
             "gen-vectors" -> genVectors(File(arg(args, 1)))
-            "gen-entity", "verify" ->
-                fail("subcommand '${args[0]}' is not implemented yet")
+            "verify" -> print(onCopy(File(arg(args, 1))) { dumpEnv(it, readOnly = false) })
+            "append" -> appendFromJava(File(arg(args, 1)))
+            "lock-hold" -> lockHold(File(arg(args, 1)))
+            "try-open" -> tryOpen(File(arg(args, 1)))
+            "gen-entity" -> fail("subcommand '${args[0]}' is not implemented yet")
             else -> usage()
         }
     } catch (e: Exception) {
@@ -45,7 +48,10 @@ private fun usage(): Nothing {
           |  gen-entity <dir>
           |  dump <dir>
           |  dump-log <dir>
-          |  verify <dir>""".trimMargin()
+          |  verify <dir>      open a copy read-write (Java's checks run), print the dump
+          |  append <dir>      write the store "java" in place (Java appends to a Rust log)
+          |  lock-hold <dir>   open, print "locked", wait until killed
+          |  try-open <dir>    print "opened" (exit 0) or "locked" (exit 3)""".trimMargin()
     )
     exitProcess(2)
 }
@@ -60,9 +66,9 @@ fun fail(msg: String): Nothing {
  * values in lowercase hex; byte strings longer than 64 bytes are written as
  * `#<length>:<xxh64 seed 0, hex>`. The Rust side produces the same text.
  */
-fun dumpEnv(dir: File): String {
+fun dumpEnv(dir: File, readOnly: Boolean = true): String {
     val sb = StringBuilder()
-    val env = Environments.newInstance(dir, fixtureConfig().setEnvIsReadonly(true))
+    val env = Environments.newInstance(dir, fixtureConfig().setEnvIsReadonly(readOnly))
     try {
         env.executeInReadonlyTransaction { txn ->
             for (name in env.getAllStoreNames(txn).sorted()) {

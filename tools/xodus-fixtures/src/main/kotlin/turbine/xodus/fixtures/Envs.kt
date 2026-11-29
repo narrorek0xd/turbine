@@ -261,3 +261,38 @@ fun dumpLog(dir: File): String {
     }
     return sb.toString()
 }
+
+/** Writes the store "java" (key "written-by" -> "java") into [dir] in place. */
+fun appendFromJava(dir: File) {
+    withEnv(dir) { env ->
+        env.executeInTransaction { txn ->
+            val store = env.openStore("java", StoreConfig.WITHOUT_DUPLICATES_WITH_PREFIXING, txn)
+            store.put(txn, strVal("written-by"), strVal("java"))
+            for (i in 0 until 100) store.put(txn, intKey(i), strVal("java-$i"))
+        }
+    }
+    println("appended")
+}
+
+/** Opens [dir] and keeps the lock until the process is killed. */
+fun lockHold(dir: File) {
+    Environments.newInstance(dir, fixtureConfig())
+    println("locked")
+    System.out.flush()
+    while (true) Thread.sleep(1000)
+}
+
+/** Exit code 0 and "opened" if the environment could be opened, 3 and "locked" if not. */
+fun tryOpen(dir: File) {
+    try {
+        Environments.newInstance(dir, fixtureConfig()).close()
+        println("opened")
+    } catch (e: jetbrains.exodus.ExodusException) {
+        if (e.message?.contains("lock") == true) {
+            println("locked")
+            System.out.flush()
+            kotlin.system.exitProcess(3)
+        }
+        throw e
+    }
+}

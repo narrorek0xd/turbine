@@ -1,0 +1,304 @@
+//! M5: Rust -> Java compatibility, checked by the real Xodus through
+//! `tools/xodus-fixtures` (needs a JDK; feature `xodus-java-compat`).
+//!
+//! Run with `cargo test -p turbine --features xodus-java-compat --test xodus_compat_java`.
+#![cfg(feature = "xodus-java-compat")]
+
+use pretty_assertions::assert_eq;
+use std::fmt::Write as _;
+use std::io::{BufRead, BufReader};
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output, Stdio};
+use std::sync::OnceLock;
+use turbine::xodus::codec::{encode_i32, write_string};
+use turbine::xodus::{EnvConfig, Environment, Error, StoreConfig};
+
+fn tools_dir() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tools/xodus-fixtures")
+}
+
+/// `(launcher, JAVA_HOME)` of the fixtures tool, built once per test run.
+fn java_tool() -> &'static (PathBuf, String) {
+    static TOOL: OnceLock<(PathBuf, String)> = OnceLock::new();
+    TOOL.get_or_init(|| {
+        let dir = tools_dir();
+        let gradlew = dir.join("gradlew");
+        let st = Command::new(&gradlew)
+            .args(["-q", "installDist"])
+            .current_dir(&dir)
+            .status()
+            .expect("run gradlew installDist");
+        assert!(st.success(), "gradlew installDist failed");
+        let out = Command::new(&gradlew)
+            .args(["-q", "printJavaHome"])
+            .current_dir(&dir)
+            .output()
+            .unwrap();
+        let home = String::from_utf8(out.stdout).unwrap().trim().to_owned();
+        (
+            dir.join("build/install/xodus-fixtures/bin/xodus-fixtures"),
+            home,
+        )
+    })
+}
+
+fn java(args: &[&str]) -> Command {
+    let (bin, home) = java_tool();
+    let mut c = Command::new(bin);
+    c.args(args).env("JAVA_HOME", home);
+    c
+}
+
+fn java_ok(args: &[&str]) -> String {
+    let Output {
+        status,
+        stdout,
+        stderr,
+    } = java(args).output().unwrap();
+    assert!(
+        status.success(),
+        "java {args:?} failed:\n{}",
+        String::from_utf8_lossy(&stderr)
+    );
+    String::from_utf8(stdout).unwrap()
+}
+
+fn hex(b: &[u8]) -> String {
+    if b.len() > 64 {
+        return format!("#{}:{:016x}", b.len(), xxhash_rust::xxh64::xxh64(b, 0));
+    }
+    b.iter().map(|x| format!("{x:02x}")).collect()
+}
+
+/// The `dump` text format of the fixtures tool.
+fn rust_dump(dir: &Path) -> String {
+    let mut cfg = EnvConfig::default();
+    cfg.read_only = true;
+    let env = Environment::open(dir, cfg).unwrap();
+    env.compute_in_read_only_transaction(|txn| {
+        let mut names = env.all_store_names(txn)?;
+        names.sort();
+        let mut out = String::new();
+        for name in names {
+            let s = env.open_store(&name, StoreConfig::UseExisting, txn)?;
+            let c = s.config();
+            writeln!(
+                out,
+                "store {name} duplicates={} prefixing={} count={}",
+                c.duplicates(),
+                c.prefixing(),
+                s.count(txn)?
+            )
+            .unwrap();
+            let mut cur = s.open_cursor(txn)?;
+            while cur.next()? {
+                writeln!(out, "  {} {}", hex(cur.key()), hex(cur.value())).unwrap();
+            }
+        }
+        Ok(out)
+    })
+    .unwrap()
+}
+
+fn str_val(s: &str) -> Vec<u8> {
+    let mut v = Vec::new();
+    write_string(&mut v, Some(s));
+    v
+}
+
+/// An environment with every tree shape, deletions, big values and
+/// several files, written by Rust in several transactions.
+fn write_rich_env(dir: &Path) {
+    let mut cfg = EnvConfig::default();
+    cfg.log_file_size = 256 * 1024;
+    let env = Environment::open(dir, cfg).unwrap();
+    for round in 0..4i32 {
+        env.execute_in_transaction(|txn| {
+            let bt = env.open_store("btree", StoreConfig::WithoutDuplicates, txn)?;
+            let dups = env.open_store("dups", StoreConfig::WithDuplicates, txn)?;
+            let pat =
+                env.open_store("patricia", StoreConfig::WithoutDuplicatesWithPrefixing, txn)?;
+            let pdups = env.open_store("pdups", StoreConfig::WithDuplicatesWithPrefixing, txn)?;
+            for i in 0..3000 {
+                let k = encode_i32(i * 7 % 5000 + round);
+                bt.put(txn, &k, &str_val(&format!("v{round}-{i}")))?;
+                if i % 3 == 0 {
+                    dups.put(txn, &encode_i32(i % 40), &encode_i32(i + round))?;
+                }
+                if i % 5 == 0 {
+                    let key = format!("drone/{}/{}", i % 17, i);
+                    pat.put(txn, &str_val(&key), &encode_i32(i))?;
+                    pdups.put(
+                        txn,
+                        &str_val(&format!("m{}", i % 9)),
+                        &[0, 1, (i % 7) as u8],
+                    )?;
+                }
+            }
+            for i in (0..5000).step_by(11) {
+                bt.delete(txn, &encode_i32(i))?;
+            }
+            dups.delete_pair(txn, &encode_i32(3), &encode_i32(3 + round))?;
+            pat.delete(txn, &str_val(&format!("drone/{}/{}", 5, 5 * 17 + 5)))?;
+            let big = env.open_store("big", StoreConfig::WithoutDuplicates, txn)?;
+            big.put(
+                txn,
+                &encode_i32(round),
+                &vec![round as u8; 70_000 + round as usize],
+            )?;
+            Ok(())
+        })
+        .unwrap();
+    }
+    env.execute_in_transaction(|txn| {
+        env.open_store("gone", StoreConfig::WithoutDuplicates, txn)?
+            .put(txn, b"k", b"v")?;
+        Ok(())
+    })
+    .unwrap();
+    env.execute_in_transaction(|txn| env.remove_store("gone", txn))
+        .unwrap();
+    env.close().unwrap();
+}
+
+#[test]
+fn java_reads_rust_environment() {
+    let tmp = tempfile::tempdir().unwrap();
+    write_rich_env(tmp.path());
+    let ours = rust_dump(tmp.path());
+    assert!(ours.lines().count() > 3000, "suspiciously small dump");
+    let java = java_ok(&["verify", tmp.path().to_str().unwrap()]);
+    assert_eq!(java, ours);
+}
+
+#[test]
+fn java_appends_to_rust_environment_and_rust_reads_it() {
+    let tmp = tempfile::tempdir().unwrap();
+    write_rich_env(tmp.path());
+    let before = rust_dump(tmp.path());
+    assert_eq!(
+        java_ok(&["append", tmp.path().to_str().unwrap()]).trim(),
+        "appended"
+    );
+    // Rust (writable: metadata protocol after a Java close) sees both.
+    let env = Environment::open(tmp.path(), EnvConfig::default()).unwrap();
+    env.compute_in_read_only_transaction(|txn| {
+        let s = env.open_store("java", StoreConfig::UseExisting, txn)?;
+        assert_eq!(s.get(txn, &str_val("written-by"))?, Some(str_val("java")));
+        assert_eq!(s.count(txn)?, 101);
+        Ok(())
+    })
+    .unwrap();
+    env.close().unwrap();
+    let after = rust_dump(tmp.path());
+    assert!(after.starts_with(&before[..before.find("store java").unwrap_or(0)]));
+    // And Java still reads everything after Rust reopened and closed it.
+    assert_eq!(java_ok(&["verify", tmp.path().to_str().unwrap()]), after);
+}
+
+/// Dump of an open environment (same format as [`rust_dump`]).
+fn dump_open(env: &Environment) -> String {
+    env.compute_in_read_only_transaction(|txn| {
+        let mut names = env.all_store_names(txn)?;
+        names.sort();
+        let mut out = String::new();
+        for name in names {
+            let s = env.open_store(&name, StoreConfig::UseExisting, txn)?;
+            let c = s.config();
+            writeln!(
+                out,
+                "store {name} duplicates={} prefixing={} count={}",
+                c.duplicates(),
+                c.prefixing(),
+                s.count(txn)?
+            )
+            .unwrap();
+            let mut cur = s.open_cursor(txn)?;
+            while cur.next()? {
+                writeln!(out, "  {} {}", hex(cur.key()), hex(cur.value())).unwrap();
+            }
+        }
+        Ok(out)
+    })
+    .unwrap()
+}
+
+/// Java recovers a Rust environment that was never closed: it validates
+/// the hash-code records and page footers written by Rust. Because of
+/// Java's off-by-one in `findValidPagePart` (errata 13) it may keep one
+/// durable commit less than Rust would.
+#[test]
+fn java_recovers_crashed_rust_environment() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut cfg = EnvConfig::default();
+    cfg.durable_write = true;
+    let env = Environment::open(tmp.path(), cfg).unwrap();
+    let mut dumps = Vec::new();
+    for round in 0..6i32 {
+        env.execute_in_transaction(|txn| {
+            let s = env.open_store("s", StoreConfig::WithDuplicates, txn)?;
+            for i in 0..(50 + round * 37) {
+                s.put(txn, &encode_i32(i % 23), &encode_i32(round * 1000 + i))?;
+            }
+            Ok(())
+        })
+        .unwrap();
+        dumps.push(dump_open(&env));
+    }
+    // "Crash": the environment is never closed (its lock stays held by this
+    // process; Java works on a copy without xd.lck).
+    std::mem::forget(env);
+    let java = java_ok(&["verify", tmp.path().to_str().unwrap()]);
+    let last = dumps.len() - 1;
+    if java == dumps[last] {
+        eprintln!("Java recovered all {} commits", last + 1);
+    } else {
+        assert_eq!(
+            java,
+            dumps[last - 1],
+            "Java recovered neither the last nor the previous commit"
+        );
+        eprintln!("Java dropped the last durable commit (errata 13)");
+    }
+}
+
+#[test]
+fn rust_lock_excludes_java() {
+    let tmp = tempfile::tempdir().unwrap();
+    let env = Environment::open(tmp.path(), EnvConfig::default()).unwrap();
+    let out = java(&["try-open", tmp.path().to_str().unwrap()])
+        .output()
+        .unwrap();
+    assert_eq!(
+        out.status.code(),
+        Some(3),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    env.close().unwrap();
+    assert_eq!(
+        java_ok(&["try-open", tmp.path().to_str().unwrap()]).trim(),
+        "opened"
+    );
+}
+
+#[test]
+fn java_lock_excludes_rust() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut child = java(&["lock-hold", tmp.path().to_str().unwrap()])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
+    while lines.next().unwrap().unwrap() != "locked" {}
+    let err = Environment::open(tmp.path(), EnvConfig::default()).unwrap_err();
+    assert!(matches!(err, Error::Locked(_)), "{err}");
+    child.kill().unwrap();
+    child.wait().unwrap();
+    // Java was killed without closing: Rust recovers and opens.
+    Environment::open(tmp.path(), EnvConfig::default())
+        .unwrap()
+        .close()
+        .unwrap();
+}

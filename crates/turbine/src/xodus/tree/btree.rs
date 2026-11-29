@@ -139,6 +139,8 @@ impl Page {
 pub(crate) struct Leaf {
     pub kind: u8,
     pub address: u64,
+    /// End of the record; the GC (M6) needs the lengths of expired leaves.
+    #[allow(dead_code)]
     pub end: u64,
     pub key: Bytes,
     /// Value for type 6; raw duplicates sub-tree header + page for 7/8; empty for 11.

@@ -6,8 +6,6 @@
 //! difference and exposes Java's cursor semantics.
 //!
 //! Reading is implemented here (M3); copy-on-write mutation follows in M5.
-// Parts of the API are only used by the environment from M4 on.
-#![allow(dead_code)]
 
 pub(crate) mod btree;
 #[cfg(test)]
@@ -115,11 +113,6 @@ impl<'a> Tree<'a> {
         Ok(Self { log, kind, root })
     }
 
-    /// Tree shape.
-    pub fn kind(&self) -> TreeKind {
-        self.kind
-    }
-
     /// Number of (key, value) pairs, as stored in the root record.
     pub fn size(&self) -> u64 {
         match &self.root {
@@ -185,11 +178,6 @@ impl TreeCursor<'_> {
     fn apply(&mut self, ok: bool) -> bool {
         self.positioned |= ok;
         ok
-    }
-
-    /// `true` once the cursor points at a pair.
-    pub fn is_positioned(&self) -> bool {
-        self.positioned
     }
 
     /// Key at the current position (empty if unpositioned).

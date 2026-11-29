@@ -17,8 +17,6 @@
 //! structure id, a varint data length and the data. Type `0` (one byte
 //! `0x80`) is padding; type `0x7F` (`0xFF` + 8 bytes) carries the xxHash64 of
 //! the page prefix before it and makes a partially written page verifiable.
-// Parts of the reader are only used by the environment from M4 on.
-#![allow(dead_code)]
 
 pub(crate) mod metadata;
 mod mmap;
@@ -180,6 +178,7 @@ impl Loggable {
     }
 
     /// Hash-code record.
+    #[cfg_attr(not(test), allow(dead_code))]
     pub fn is_hash_code(&self) -> bool {
         self.kind == HASH_CODE_TYPE
     }

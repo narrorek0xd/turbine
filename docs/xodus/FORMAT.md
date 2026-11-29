@@ -113,3 +113,23 @@ MetaTree: BTree without duplicates, structure id 1.
 - structure id (`LongBinding` compressed) → varint root address of the store's tree.
 
 A key is a store name iff it ends with `00` and its value is exactly a flags/`0`/id triple (errata 21). `exodus.gc.up` (GC utilization profile) is an internal store.
+
+## 5. Writing (verified in M5: byte-identical with Java for 9 scenarios)
+
+### 5.1 Log writer
+- Records are appended to the current page; a completed page gets its footer. A record shorter than `pageSize / 16` that would not fit into the rest of the page is preceded by null padding to the footer. A record that does not fit into the current file: `write` pads the file with nulls and retries in the next file; `tryWrite` pads and reports failure.
+- `flush` appends the incomplete page's new bytes without a footer. `sync` first appends a hash-code record (`FF` + xxHash64 of the page bytes before it), or pads the page if ≤ 17 bytes are left, then `fsync`s. Close pads the last page.
+- Full files are `fsync`ed and made read-only.
+
+### 5.2 Commit
+1. MetaTree: delete name and id keys of removed stores; put name keys of created stores (`flags, 00, id`).
+2. Every modified tree is saved (BTree: new leaves, then pages bottom-up, root record last; Patricia: nodes children-first, largest first byte first, root last) and its id key gets `varint(root address)`.
+3. The MetaTree is saved like any BTree (structure id 1).
+4. `DatabaseRoot(metaRoot, lastStructureId, metaRoot + lastStructureId + 199)`.
+5. Flush; sync if `durableWrite` or the sync period elapsed.
+
+A new environment starts with an empty MetaTree root (`82 81 82 80 81`: type 2, structure 1, data `80 81`) and `DatabaseRoot(0, 1, 200)`.
+
+### 5.3 Open / close
+- Open writable: lock `xd.lck`; if not closed correctly, cut the log after the last valid `DatabaseRoot` and complete its page; write the "open" stub metadata (§2.4).
+- Close: pad the last page, `fsync`, write metadata with the root address and the closed flag.
