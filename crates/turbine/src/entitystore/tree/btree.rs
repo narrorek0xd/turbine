@@ -406,25 +406,24 @@ impl PagePath {
 
     /// Moves to the next (or previous) bottom entry. On `false` the path is unchanged.
     fn step(&mut self, log: &LogReader, forward: bool) -> Result<bool> {
-        let saved = self.stack.clone();
-        while let Some((page, i)) = self.stack.pop() {
-            let next = if forward {
-                (i + 1 < page.count()).then_some(i + 1)
+        // The deepest level that can move; nothing changes if there is none.
+        let Some(level) = self.stack.iter().rposition(|(page, i)| {
+            if forward {
+                i + 1 < page.count()
             } else {
-                i.checked_sub(1)
-            };
-            if let Some(j) = next {
-                if !page.is_bottom() {
-                    let child = page.child(log, j, self.dup)?;
-                    self.stack.push((page, j));
-                    return self.descend(log, child, !forward);
-                }
-                self.stack.push((page, j));
-                return Ok(true);
+                *i > 0
             }
+        }) else {
+            return Ok(false);
+        };
+        self.stack.truncate(level + 1);
+        let (page, i) = self.stack.last_mut().expect("level exists");
+        *i = if forward { *i + 1 } else { *i - 1 };
+        if page.is_bottom() {
+            return Ok(true);
         }
-        self.stack = saved;
-        Ok(false)
+        let child = page.child(log, *i, self.dup)?;
+        self.descend(log, child, !forward)
     }
 
     /// Positions at the first entry whose key is `>= key`.
@@ -555,6 +554,18 @@ impl<'a> BTreeCursor<'a> {
         Ok(())
     }
 
+    /// Next / previous value of the current key: a step inside its
+    /// duplicates sub-tree (a key without one has a single value).
+    pub fn step_dup(&mut self, forward: bool) -> Result<bool> {
+        if let Some(dup) = &mut self.dup
+            && dup.step(self.log, forward)?
+        {
+            self.load_dup_value()?;
+            return Ok(true);
+        }
+        Ok(false)
+    }
+
     fn step_main(&mut self, forward: bool) -> Result<bool> {
         if self.main.step(self.log, forward)? {
             return self.enter_entry(!forward);
@@ -579,21 +590,13 @@ impl RawCursor for BTreeCursor<'_> {
             self.load_dup_value()?;
             return Ok(true);
         }
-        let saved = self.clone();
-        if self.step_main(forward)? {
-            return Ok(true);
-        }
-        *self = saved;
-        Ok(false)
+        // `PagePath::step` leaves the path unchanged when it cannot move, and
+        // after a move the entry always loads (or the tree is corrupted).
+        self.step_main(forward)
     }
 
     fn step_no_dup(&mut self, forward: bool) -> Result<bool> {
-        let saved = self.clone();
-        if self.step_main(forward)? {
-            return Ok(true);
-        }
-        *self = saved;
-        Ok(false)
+        self.step_main(forward)
     }
 
     fn seek_range(&mut self, key: &[u8]) -> Result<bool> {

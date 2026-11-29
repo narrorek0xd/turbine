@@ -50,6 +50,15 @@ fn resolve(log: &LogReader, child: &PChild) -> Result<Node> {
     }
 }
 
+/// Like [`resolve`], sharing in-memory nodes instead of copying them (a
+/// copy duplicates the node's children list).
+fn resolve_shared(log: &LogReader, child: &PChild) -> Result<Arc<Node>> {
+    match child {
+        PChild::Saved(a) => Ok(Arc::new(load_node(log, *a)?)),
+        PChild::Mem(n) => Ok(n.clone()),
+    }
+}
+
 /// Children table of a node: decoded lazily from the record bytes, or an
 /// in-memory list sorted by first byte.
 #[derive(Debug, Clone)]
@@ -359,7 +368,7 @@ impl PatriciaRoot {
 
 #[derive(Debug, Clone)]
 struct Frame {
-    node: Node,
+    node: Arc<Node>,
     /// Index of the child we descended into (meaningful for non-top frames).
     child: usize,
     /// Length of the key buffer up to and including this node's key suffix.
@@ -370,7 +379,7 @@ struct Frame {
 #[derive(Debug, Clone)]
 pub(crate) struct PatriciaCursor<'a> {
     log: &'a LogReader,
-    root: Node,
+    root: Arc<Node>,
     stack: Vec<Frame>,
     key: Vec<u8>,
 }
@@ -379,13 +388,13 @@ impl<'a> PatriciaCursor<'a> {
     pub fn new(log: &'a LogReader, root: &PatriciaRoot) -> Self {
         Self {
             log,
-            root: root.node.clone(),
+            root: Arc::new(root.node.clone()),
             stack: Vec::new(),
             key: Vec::new(),
         }
     }
 
-    fn push(&mut self, node: Node, first_byte: Option<u8>) {
+    fn push(&mut self, node: Arc<Node>, first_byte: Option<u8>) {
         if let Some(b) = first_byte {
             self.key.push(b);
         }
@@ -401,7 +410,7 @@ impl<'a> PatriciaCursor<'a> {
         let top = self.stack.last_mut().expect("non-empty stack");
         top.child = index;
         let (b, child) = top.node.children.get(index);
-        let child = resolve(self.log, &child)?;
+        let child = resolve_shared(self.log, &child)?;
         self.push(child, Some(b));
         Ok(b)
     }

@@ -34,6 +34,7 @@ fun main(args: Array<String>) {
             "dump-entities" -> print(onCopy(File(arg(args, 1))) { dumpEntities(it) })
             "verify-entity" -> print(onCopy(File(arg(args, 1))) { dumpEntities(it, readOnly = false) })
             "gen-query" -> genQuery(File(arg(args, 1)))
+            "bench" -> print(bench())
             "run-queries" -> print(onCopy(File(arg(args, 1))) { runQueries(it, File(arg(args, 2))) })
             "verify-no-refactoring" -> print(onCopy(File(arg(args, 1))) { verifyNoRefactoring(it) })
             else -> usage()
@@ -55,6 +56,7 @@ private fun usage(): Nothing {
           |  dump-entities <dir>     canonical entity dump (read-only)
           |  verify-entity <dir>     open a copy read-write (Java init + refactorings), entity dump
           |  gen-query <dir>         the query scenario (M8)
+          |  bench                   the workloads of crates/turbine/benches/entitystore.rs (M9)
           |  run-queries <dir> <queries.txt>   run the query set, print ids in iteration order
           |  verify-no-refactoring <dir>       open a copy read-write; fail if Java changed anything
           |  dump <dir>

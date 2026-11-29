@@ -242,6 +242,9 @@ impl TreeCursor<'_> {
         if !self.duplicates || !self.positioned {
             return Ok(false);
         }
+        if let Inner::BTree(c) = &mut self.inner {
+            return c.step_dup(forward);
+        }
         let saved = self.clone();
         let key = self.key().to_vec();
         if dispatch!(self, c => c.step(forward)?, empty => false) && self.key() == key.as_slice() {
