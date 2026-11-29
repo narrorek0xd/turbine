@@ -13,11 +13,11 @@ use std::sync::Arc;
 use std::time::Duration;
 
 // Re-export common diesel macros and traits for convenience.
+pub use diesel::RunQueryDsl;
 pub use diesel::prelude::*;
 pub use diesel::result::{Error as DieselError, QueryResult};
 pub use diesel::sql_query;
 pub use diesel::sqlite::{Sqlite, SqliteConnection};
-pub use diesel::RunQueryDsl;
 
 /// Type alias for the pooled SQLite connection.
 pub type SqlitePooledConnection = PooledConnection<ConnectionManager<SqliteConnection>>;
@@ -73,10 +73,7 @@ impl DatabaseConfig {
     ///
     /// Useful when multiple pooled connections or threads need to access the same in-memory DB.
     pub fn in_memory_shared<N: AsRef<str>>(name: N) -> Self {
-        Self::new(format!(
-            "file:{}?mode=memory&cache=shared",
-            name.as_ref()
-        ))
+        Self::new(format!("file:{}?mode=memory&cache=shared", name.as_ref()))
     }
 
     /// Create a file-backed SQLite database configuration.
@@ -182,12 +179,13 @@ impl Database {
             builder = builder.min_idle(Some(min_idle));
         }
 
-        let pool = builder.build(manager).map_err(|err| {
-            DatabaseError::PoolInitializationFailed {
-                database: name.clone(),
-                details: format!("{err:?}"),
-            }
-        })?;
+        let pool =
+            builder
+                .build(manager)
+                .map_err(|err| DatabaseError::PoolInitializationFailed {
+                    database: name.clone(),
+                    details: format!("{err:?}"),
+                })?;
 
         Ok(Self {
             name,
@@ -208,12 +206,12 @@ impl Database {
 
     /// Get a pooled connection to the database.
     pub fn get_connection(&self) -> Result<SqlitePooledConnection, DatabaseError> {
-        self.pool.get().map_err(|err| {
-            DatabaseError::ConnectionAcquisitionFailed {
+        self.pool
+            .get()
+            .map_err(|err| DatabaseError::ConnectionAcquisitionFailed {
                 database: self.name.clone(),
                 details: format!("{err:?}"),
-            }
-        })
+            })
     }
 
     /// Execute a closure with a borrowed pooled database connection.
@@ -271,12 +269,12 @@ impl Database {
     {
         let mut conn = self.get_connection()?;
         let conn_ref: &mut SqliteConnection = &mut conn;
-        conn_ref
-            .run_pending_migrations(migrations)
-            .map_err(|err| DatabaseError::MigrationFailed {
+        conn_ref.run_pending_migrations(migrations).map_err(|err| {
+            DatabaseError::MigrationFailed {
                 database: self.name.clone(),
                 details: format!("{err:?}"),
-            })?;
+            }
+        })?;
         Ok(())
     }
 

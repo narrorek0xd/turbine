@@ -29,8 +29,8 @@ pub mod service;
 pub use clock::{Clock, Time};
 pub use context::{NodeMetadata, TurbineContext, TurbineContextBuilder};
 pub use database::{
-    sql_query, Database, DatabaseConfig, DieselError, QueryResult, RunQueryDsl,
-    SqlitePooledConnection,
+    Database, DatabaseConfig, DieselError, QueryResult, RunQueryDsl, SqlitePooledConnection,
+    sql_query,
 };
 pub use error::{
     ContextError, DatabaseError, EventError, ParameterError, PubSubError, RuntimeError,
@@ -52,8 +52,8 @@ pub mod prelude {
     pub use crate::clock::{Clock, Time};
     pub use crate::context::{NodeMetadata, TurbineContext, TurbineContextBuilder};
     pub use crate::database::{
-        sql_query, Database, DatabaseConfig, DieselError, QueryResult, RunQueryDsl,
-        SqlitePooledConnection,
+        Database, DatabaseConfig, DieselError, QueryResult, RunQueryDsl, SqlitePooledConnection,
+        sql_query,
     };
     pub use crate::error::{
         ContextError, DatabaseError, EventError, ParameterError, PubSubError, RuntimeError,

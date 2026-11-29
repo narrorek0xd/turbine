@@ -581,7 +581,9 @@ fn test_database_multithreaded_pool_access() {
         .max_connections(8)
         .min_idle(Some(2));
 
-    let db = ctx.create_database_with_config("shared_db", config).unwrap();
+    let db = ctx
+        .create_database_with_config("shared_db", config)
+        .unwrap();
 
     db.batch_execute(
         "CREATE TABLE counters (

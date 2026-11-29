@@ -207,8 +207,7 @@ fn run_node<N: TurbineNode>(name: &str, loop_rate: Option<Duration>, stop: &Atom
     let mut iterations: u64 = 0;
     let mut last_report = Instant::now();
 
-    while !stop.load(Ordering::Relaxed)
-        && !node.as_ref().is_some_and(|(_, ctx)| ctx.is_shutdown())
+    while !stop.load(Ordering::Relaxed) && !node.as_ref().is_some_and(|(_, ctx)| ctx.is_shutdown())
     {
         match state {
             NodeState::Created => transition(name, &mut state, NodeState::SettingUp),
@@ -263,10 +262,10 @@ fn run_node<N: TurbineNode>(name: &str, loop_rate: Option<Duration>, stop: &Atom
         }
     }
 
-    if let Some((mut n, _)) = node {
-        if let Err(err) = n.on_shutdown() {
-            log::error!("Node {name} shutdown failed: {err}");
-        }
+    if let Some((mut n, _)) = node
+        && let Err(err) = n.on_shutdown()
+    {
+        log::error!("Node {name} shutdown failed: {err}");
     }
     log::info!("Node {name} stopped");
 }
@@ -320,9 +319,17 @@ mod tests {
             Err(TurbineError::Runtime(RuntimeError::NodesEmpty))
         ));
 
-        executor.add_node::<CounterNode>("exec_counter", None).unwrap();
-        executor.add_node::<FailingNode>("exec_failing", None).unwrap();
-        assert!(executor.add_node::<CounterNode>("exec_counter", None).is_err());
+        executor
+            .add_node::<CounterNode>("exec_counter", None)
+            .unwrap();
+        executor
+            .add_node::<FailingNode>("exec_failing", None)
+            .unwrap();
+        assert!(
+            executor
+                .add_node::<CounterNode>("exec_counter", None)
+                .is_err()
+        );
 
         // Faulted node idles until the executor-wide shutdown.
         let stop = executor.shutdown_handle();
