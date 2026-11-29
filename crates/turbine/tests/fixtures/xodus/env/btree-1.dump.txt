@@ -1,0 +1,2 @@
+store btree duplicates=false prefixing=false count=1
+  80000000 76616c75652d3000

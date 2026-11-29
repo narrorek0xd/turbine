@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# Regenerates the committed environment fixtures and their Java dumps.
+# Usage: tools/xodus-fixtures/gen-fixtures.sh [scenario...]
+set -euo pipefail
+cd "$(dirname "$0")"
+OUT=../../crates/turbine/tests/fixtures/xodus/env
+SCENARIOS=("$@")
+if [ ${#SCENARIOS[@]} -eq 0 ]; then
+  SCENARIOS=(empty btree-1 btree-127 btree-128 btree-129 btree-10000 btree-dups patricia patricia-dups big-records multi-file crash)
+fi
+./gradlew -q installDist
+JAVA_HOME="$(./gradlew -q printJavaHome)"
+export JAVA_HOME
+BIN=build/install/xodus-fixtures/bin/xodus-fixtures
+mkdir -p "$OUT"
+for s in "${SCENARIOS[@]}"; do
+  "$BIN" gen-env "$OUT/$s" "$s"
+  rm -f "$OUT/$s/xd.lck"
+  "$BIN" dump-log "$OUT/$s" > "$OUT/$s.log.txt"
+  "$BIN" dump "$OUT/$s" > "$OUT/$s.dump.txt"
+done

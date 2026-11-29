@@ -19,6 +19,8 @@ dependencies {
     implementation("org.jetbrains.xodus:xodus-utils:$xodusVersion")
     // Supertypes of Xodus classes (runtime-scoped in the Xodus POM).
     compileOnly("io.github.microutils:kotlin-logging-jvm:3.0.5")
+    // XXHash64 for log dumps; same version Xodus 3.1.108 pulls in at runtime.
+    compileOnly("org.lz4:lz4-java:1.8.0")
     implementation("org.slf4j:slf4j-simple:2.0.17")
 }
 
@@ -36,4 +38,10 @@ tasks.named<JavaExec>("run") {
     if (!project.hasProperty("args") && args.isNullOrEmpty()) {
         args("gen-env", "build/fixtures/empty", "empty")
     }
+}
+
+// Prints the JDK 21 toolchain home, used by gen-fixtures.sh to run installDist.
+tasks.register("printJavaHome") {
+    val launcher = javaToolchains.launcherFor { languageVersion.set(JavaLanguageVersion.of(21)) }
+    doLast { println(launcher.get().metadata.installationPath.asFile.absolutePath) }
 }

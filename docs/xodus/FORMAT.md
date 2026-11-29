@@ -50,3 +50,30 @@ byte, up to `U+07FF` two bytes, up to `U+FFFF` three bytes, characters
 outside the BMP as a UTF-16 surrogate pair = two 3-byte sequences (e.g.
 `U+1F681 → ed a0 bd ed ba 81`). Empty string → `00`; `null` → `ff 00`. The
 body never contains `00` or `ff`.
+
+## 2. Log (verified in M2, 12 Java fixtures)
+
+### 2.1 Files
+- One address space split into files of `fileLengthBoundary` bytes (default 8 MiB), each starting at a multiple of it.
+- Name: `address / 1024` in base32 with the alphabet `0123456789abcdefghijklmnopqrstuv`, left-padded to 11 characters, plus `.xd` (`0 → 00000000000.xd`, `8 MiB → 00000000800.xd`, `512 KiB → 000000000g0.xd`).
+- Every file except the last is exactly `fileLengthBoundary` long. Gaps (deleted files) are allowed.
+
+### 2.2 Pages
+- `pageSize` bytes (default 65536, a power of two). The last 8 bytes are the footer: xxHash64 with seed `0xADEF1279A` of the first `pageSize − 8` bytes, big-endian.
+- Footers occupy addresses but hold no record bytes; records continue on the next page. `adjust(a, n)` = `page(a) + w + (w / (pageSize − 8)) · 8` with `w = (a − page(a)) + n`.
+- The last page of the last file may be *partially written* (file length not a multiple of `pageSize`). Its valid part ends after the last hash-code record (`FF` + 8-byte hash) whose hash equals xxHash64(seed `0xADEF1279A`) of the page bytes before that record.
+
+### 2.3 Records (loggables)
+| Bytes | Meaning |
+|---|---|
+| `type ^ 0x80` | type `0..=0x7F`; a byte `< 0x80` (negative type) is corruption |
+| varint | structure id (non-negative int) |
+| varint | data length (`≤ fileLengthBoundary`) |
+| data | `length` bytes, may span pages, never files |
+
+Special types: `0` null (one byte `80`, padding; end = `adjust(address, 1)`), `0x7F` hash code (`FF` + 8 bytes, no structure id or length), `1` `DatabaseRoot`, `2..=43` tree records (section 3).
+
+Writer rules: a record shorter than `pageSize / 16` that would not fit in the rest of the page is preceded by null padding up to the footer; when a sync happens with ≤ 17 bytes left in the page, the page is padded instead of getting a hash-code record; on close the last page is padded.
+
+### 2.4 `startup-metadata-0` / `startup-metadata-1`
+45 bytes, big-endian: hash 8 (xxHash64 seed `0xADEF1279A` of bytes `8..45`) · file version 8 · format version 4 (`1`) · environment format version 4 (`2`) · root address 8 · page size 4 · file length boundary 8 · closed flag 1. The valid file (size and hash) with the higher version wins. Only one file exists in steady state: open writes a stub (root `-1`, not closed) to the other file and deletes the old one; close switches again and stores the real root with the closed flag.

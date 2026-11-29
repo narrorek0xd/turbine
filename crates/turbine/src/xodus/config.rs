@@ -14,6 +14,10 @@ pub struct EnvConfig {
     pub page_size: u32,
     /// Open the environment read-only.
     pub read_only: bool,
+    /// Memory budget of the log page cache in bytes. Java sizes its cache as
+    /// a share of the heap (`log.cache.memoryPercentage`); a fixed budget
+    /// suits drones better.
+    pub log_cache_bytes: u64,
     /// Max entries in a BTree page (Java: `tree.maxPageSize`).
     pub tree_max_page_size: u32,
     /// Max entries in a duplicates sub-tree page (Java: `tree.dupMaxPageSize`).
@@ -33,6 +37,7 @@ impl Default for EnvConfig {
             log_file_size: 8 * 1024 * 1024,
             page_size: 64 * 1024,
             read_only: false,
+            log_cache_bytes: 16 * 1024 * 1024,
             tree_max_page_size: 128,
             tree_dup_max_page_size: 8,
             gc_enabled: true,
