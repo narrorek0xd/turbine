@@ -1,0 +1,9 @@
+store filler duplicates=false prefixing=false count=1
+  80000000 #100000:7496f53b214f7e62
+store patricia duplicates=false prefixing=true count=6
+  430009 80000000
+  430709 80000001
+  430e09 80000002
+  431509 80000003
+  431c09 80000004
+  432309 80000005

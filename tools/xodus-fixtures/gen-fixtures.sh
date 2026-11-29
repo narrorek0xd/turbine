@@ -6,7 +6,7 @@ cd "$(dirname "$0")"
 OUT=../../crates/turbine/tests/fixtures/xodus/env
 SCENARIOS=("$@")
 if [ ${#SCENARIOS[@]} -eq 0 ]; then
-  SCENARIOS=(empty btree-1 btree-127 btree-128 btree-129 btree-10000 btree-dups patricia patricia-dups big-records multi-file crash)
+  SCENARIOS=(empty btree-1 btree-127 btree-128 btree-129 btree-10000 btree-dups patricia patricia-v2 patricia-sparse patricia-dups big-records multi-file crash)
 fi
 ./gradlew -q installDist
 JAVA_HOME="$(./gradlew -q printJavaHome)"

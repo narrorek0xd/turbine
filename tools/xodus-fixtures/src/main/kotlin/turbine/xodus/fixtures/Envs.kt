@@ -48,6 +48,18 @@ private fun bytes(len: Int, seed: Int): ByteArray {
     }
 }
 
+/** Patricia store with shared prefixes, a 40-children node and a 256-children node. */
+private fun fillPatricia(env: Environment) {
+    env.executeInTransaction { txn ->
+        val store = env.openStore("patricia", StoreConfig.WITHOUT_DUPLICATES_WITH_PREFIXING, txn)
+        for (w in listOf("drone", "drones", "dronebay", "dr", "mission", "missions", "m", "")) {
+            store.put(txn, strVal(w), strVal("v:$w"))
+        }
+        for (b in 0 until 40) store.put(txn, ArrayByteIterable(byteArrayOf(0x41, b.toByte(), 1)), intKey(b))
+        for (b in 0 until 256) store.put(txn, ArrayByteIterable(byteArrayOf(0x42, b.toByte())), intKey(b))
+    }
+}
+
 /**
  * Environment scenarios (spec §8). Every scenario writes into an empty
  * directory; most are small enough to be committed as fixtures.
@@ -74,18 +86,39 @@ val ENV_SCENARIOS: Map<String, (File) -> Unit> = linkedMapOf(
         }
     },
 
-    "patricia" to { dir ->
-        withEnv(dir) { env ->
+    "patricia" to { dir -> withEnv(dir) { fillPatricia(it) } },
+    // Same content with v2 children (sparse <= 32, bitset 33..255, complete 256).
+    "patricia-v2" to { dir -> withEnv(dir, fixtureConfig().setUseVersion1Format(false)) { fillPatricia(it) } },
+
+    // A v2 *sparse* node is only written when it saves bytes: child addresses
+    // must be wide (log > 16 MiB) while their differences are small. Write
+    // ~18 MiB of garbage, let Java's GC delete the old files, then add a node
+    // with 6 children in one commit. The remaining files stay small.
+    "patricia-sparse" to { dir ->
+        val cfg = EnvironmentConfig()
+            .setUseVersion1Format(false)
+            .setLogFileSize(1024)
+            .setGcEnabled(true)
+            .setGcStartIn(0)
+            .setGcFileMinAge(1)
+            .setGcFilesDeletionDelay(0)
+            .setGcMinUtilization(90)
+        withEnv(dir, cfg) { env ->
+            for (t in 0 until 190) {
+                env.executeInTransaction { txn ->
+                    env.openStore("filler", StoreConfig.WITHOUT_DUPLICATES, txn)
+                        .put(txn, intKey(0), ArrayByteIterable(bytes(100_000, t)))
+                }
+            }
+            val deadline = System.currentTimeMillis() + 120_000
+            while (LogUtil.listFiles(dir).size > 4 && System.currentTimeMillis() < deadline) {
+                env.gc()
+                Thread.sleep(200)
+            }
+            check(LogUtil.listFiles(dir).size <= 4) { "GC did not delete old files" }
             env.executeInTransaction { txn ->
                 val store = env.openStore("patricia", StoreConfig.WITHOUT_DUPLICATES_WITH_PREFIXING, txn)
-                // common prefixes
-                for (w in listOf("drone", "drones", "dronebay", "dr", "mission", "missions", "m", "")) {
-                    store.put(txn, strVal(w), strVal("v:$w"))
-                }
-                // node with 40 children (> 32 -> bitset children in v2)
-                for (b in 0 until 40) store.put(txn, ArrayByteIterable(byteArrayOf(0x41, b.toByte(), 1)), intKey(b))
-                // node with all 256 children (> 255)
-                for (b in 0 until 256) store.put(txn, ArrayByteIterable(byteArrayOf(0x42, b.toByte())), intKey(b))
+                for (b in 0 until 6) store.put(txn, ArrayByteIterable(byteArrayOf(0x43, (b * 7).toByte(), 9)), intKey(b))
             }
         }
     },

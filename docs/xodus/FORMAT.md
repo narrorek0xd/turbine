@@ -77,3 +77,39 @@ Writer rules: a record shorter than `pageSize / 16` that would not fit in the re
 
 ### 2.4 `startup-metadata-0` / `startup-metadata-1`
 45 bytes, big-endian: hash 8 (xxHash64 seed `0xADEF1279A` of bytes `8..45`) · file version 8 · format version 4 (`1`) · environment format version 4 (`2`) · root address 8 · page size 4 · file length boundary 8 · closed flag 1. The valid file (size and hash) with the higher version wins. Only one file exists in steady state: open writes a stub (root `-1`, not closed) to the other file and deletes the old one; close switches again and stores the real root with the closed flag.
+
+## 3. Trees (verified in M3, 14 Java fixtures)
+
+A store's flags pick the tree: no `KEY_PREFIXING` → BTree, with it → Patricia. Keys compare as unsigned bytes. "varint" is the log varint (§1.1).
+
+### 3.1 BTree records
+| Type | Content |
+|---|---|
+| 2 / 3 | root, bottom / internal: varint tree size, page data |
+| 4 / 5 | page, bottom / internal: page data |
+| 6 | leaf: varint key length, key, value = rest of the record |
+| 7 / 8 | key with ≥ 2 values, sub-tree root bottom / internal: varint key length, key, varint `(dupCount << 1) \| hasBackRef`, optional varint back-ref offset, page data |
+| 9 / 10 | duplicates sub-tree page, bottom / internal |
+| 11 | duplicate leaf: varint length, the **value** (as the leaf's key), nothing else |
+
+Page data: varint `(count << 1) | flag`; if `count > 0`: width byte `w` (1..=8) + `count` leaf addresses of `w` bytes big-endian; internal pages then a width byte + `count` child page addresses. Pages store no key bytes; key `i` of an internal page is the leaf address of the smallest key below child `i`. Lookup: binary search the leaf keys; in an internal page descend into child `exact` or `max(insertionPoint − 1, 0)`. A key with a single value is a plain leaf 6; from two values on it is a 7/8 leaf whose sub-tree is ordered by value. Defaults: 128 entries per page, 8 per duplicates page.
+
+### 3.2 Patricia records
+Type `12 + bits`, bits: `1` key, `2` value, `4` children, `8` root, `16` root with back-reference. Root records start with varint tree size (and varint back-reference with bit `16`). Then `[varint len + key suffix] [varint len + value] [children]`.
+
+Children v1: varint `(count << 3) | (w − 1)`, then per child its first byte and `w`-byte big-endian address, ascending by first byte.
+Children v2: varint `((count + 257) << 3) | (w − 1)`, varint base address, then: `count = 256` → 256 relative addresses; `count ≤ 32` → `count` first bytes, then relative addresses; otherwise a 256-bit bitset (4 big-endian longs; bit `b % 64` of long `b / 64` marks first byte `b`), then relative addresses. Address = base + relative. Java writes v2 only with `useVersion1Format = false` (see errata 19).
+
+A node's full key is `parent key + first byte + key suffix`; in key order the node's own value precedes its children.
+
+Duplicates (`PatriciaTreeWithDuplicates`): pair (k, v) is the key `escape(k) 00 escape(v)` with value `varint(len(k))`; `escape`: `00 → 01 01`, `01 → 01 02`.
+
+## 4. DatabaseRoot and MetaTree (verified in M3)
+
+`DatabaseRoot`: type 1, structure id 0, data = varint MetaTree root address, varint last structure id, varint `root + lastStructureId + 199`.
+
+MetaTree: BTree without duplicates, structure id 1.
+- store name (`StringBinding`) → flags byte (`1` duplicates, `2` key prefixing), varint `0`, varint structure id;
+- structure id (`LongBinding` compressed) → varint root address of the store's tree.
+
+A key is a store name iff it ends with `00` and its value is exactly a flags/`0`/id triple (errata 21). `exodus.gc.up` (GC utilization profile) is an internal store.

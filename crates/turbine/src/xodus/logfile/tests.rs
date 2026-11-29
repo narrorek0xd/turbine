@@ -62,7 +62,7 @@ fn rust_dump(dir: &Path) -> String {
             l.structure_id,
             l.data.len(),
             l.end,
-            xxhash_rust::xxh64::xxh64(&l.data, 0)
+            xxhash_rust::xxh64::xxh64(&java_view_of_data(&reader, &l), 0)
         )
         .unwrap();
     }
@@ -70,6 +70,24 @@ fn rust_dump(dir: &Path) -> String {
         writeln!(out, "null {a} {c} {e}").unwrap();
     }
     out
+}
+
+/// Record data as Java's `dump-log` reports it. Java's `Log.read(iterator)`
+/// builds `HashCodeLoggable` with an offset that is already past the type
+/// byte and then adds 1 again, so the data it reports for hash-code records
+/// is the 8 bytes starting at `address + 2` (errata 14). Everything else is
+/// the real data.
+fn java_view_of_data(reader: &LogReader, l: &Loggable) -> Vec<u8> {
+    if !l.is_hash_code() {
+        return l.data.to_vec();
+    }
+    let g = reader.geometry();
+    let page = reader.page(g.page_of(l.address)).unwrap();
+    let off = (l.address - g.page_of(l.address)) as usize + 2;
+    // Past the written bytes of a partial page Java's page buffer holds zeros.
+    let mut v = page[off.min(page.len())..(off + 8).min(page.len())].to_vec();
+    v.resize(8, 0);
+    v
 }
 
 fn java_dump(scenario: &str) -> String {
@@ -94,6 +112,8 @@ log_matches_java! {
     log_btree_10000 => "btree-10000",
     log_btree_dups => "btree-dups",
     log_patricia => "patricia",
+    log_patricia_v2 => "patricia-v2",
+    log_patricia_sparse => "patricia-sparse",
     log_patricia_dups => "patricia-dups",
     log_big_records => "big-records",
     log_multi_file => "multi-file",
@@ -132,24 +152,10 @@ fn log_crash_partial_page() {
         .map(|l| l.split(' ').nth(5).unwrap().parse::<u64>().unwrap())
         .max()
         .unwrap();
-    // Java's `Log.read(iterator)` builds HashCodeLoggable with an offset that is
-    // already past the type byte and then adds 1 again, so the *data* it reports
-    // for hash-code records is shifted by one byte. Reproduce that artefact for
-    // the comparison; every other field must match exactly.
-    let raw = std::fs::read(dir.join("00000000000.xd")).unwrap();
-    let java_view = |line: &String| -> String {
-        let f: Vec<&str> = line.split(' ').collect();
-        if f[2] != "127" {
-            return line.clone();
-        }
-        let a: usize = f[1].parse().unwrap();
-        let shifted = xxhash_rust::xxh64::xxh64(&raw[a + 2..a + 10], 0);
-        format!("{} {shifted:016x}", f[..6].join(" "))
-    };
     let common: Vec<_> = rust_recs
         .iter()
         .filter(|l| l.split(' ').nth(5).unwrap().parse::<u64>().unwrap() <= java_high)
-        .map(java_view)
+        .cloned()
         .collect();
     assert_eq!(common, java_recs);
     assert!(rust_recs.len() > java_recs.len());
