@@ -1,11 +1,12 @@
-//! `Environment`, stores, transactions and the MetaTree (Java:
-//! `jetbrains.exodus.env`).
+//! `Environment`, stores, transactions, the MetaTree and the GC (Java:
+//! `jetbrains.exodus.env`, `jetbrains.exodus.gc`).
 //!
 //! Readers never lock: an [`Environment`] publishes its latest committed
 //! state as an immutable snapshot in an `ArcSwap`, and every transaction
 //! pins the snapshot it started with (MVCC). Write transactions are
-//! serialized by one writer mutex. GC arrives with M6.
+//! serialized by one writer mutex.
 
+mod gc;
 mod lock;
 pub(crate) mod meta;
 mod store;
@@ -16,6 +17,7 @@ mod txn;
 pub use store::{Cursor, Store, StoreConfig};
 pub use txn::Transaction;
 
+use self::gc::{GcState, GcThread};
 use self::lock::EnvLock;
 use self::meta::{DatabaseRoot, META_TREE_ID, MetaTree, encode_database_root};
 use super::config::EnvConfig;
@@ -24,22 +26,33 @@ use super::logfile::metadata::{ENVIRONMENT_FORMAT_VERSION, FIRST_FILE_NAME, ZERO
 use super::logfile::{DATABASE_ROOT_TYPE, LogReader, LogWriter, StartupMetadata, log_file_name};
 use super::tree::btree::{BTreeMut, Policy};
 use arc_swap::ArcSwap;
-use parking_lot::Mutex;
+use parking_lot::{Mutex, MutexGuard};
 use std::fs::OpenOptions;
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::{Arc, OnceLock};
+use std::time::Duration;
 
 /// Source of process-unique environment ids (to reject stores and
 /// transactions used with the wrong environment).
 static NEXT_ENV_ID: AtomicU64 = AtomicU64::new(1);
 
+/// Liveness token of a snapshot. Each token keeps the token of the *next*
+/// snapshot alive, so a weak reference to the token of snapshot `n` is alive
+/// exactly while some snapshot `<= n` is still in use — without any lock on
+/// the read path.
+#[derive(Debug, Default)]
+pub(crate) struct Token {
+    next: OnceLock<Arc<Token>>,
+}
+
 /// Immutable committed state a transaction reads from.
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 pub(crate) struct Snapshot {
     /// Latest valid `DatabaseRoot`; `None` for an environment without data.
     pub root: Option<DatabaseRoot>,
+    pub token: Arc<Token>,
 }
 
 /// State of the single writer of a writable environment.
@@ -52,6 +65,20 @@ pub(crate) struct WriterState {
     close_version: u64,
     close_zero_file: bool,
     closed: bool,
+}
+
+/// Shared part of an environment (also reached by the GC thread).
+pub(crate) struct EnvInner {
+    id: u64,
+    dir: PathBuf,
+    config: EnvConfig,
+    log: LogReader,
+    snapshot: ArcSwap<Snapshot>,
+    writer: Option<Mutex<WriterState>>,
+    gc: Mutex<GcState>,
+    gc_run: Mutex<()>,
+    gc_suspended: AtomicUsize,
+    _lock: Option<EnvLock>,
 }
 
 /// A Xodus environment: a directory of `.xd` log files holding named
@@ -78,21 +105,16 @@ pub(crate) struct WriterState {
 /// # }
 /// ```
 pub struct Environment {
-    id: u64,
-    dir: PathBuf,
-    config: EnvConfig,
-    log: LogReader,
-    snapshot: ArcSwap<Snapshot>,
-    writer: Option<Mutex<WriterState>>,
-    _lock: Option<EnvLock>,
+    inner: Arc<EnvInner>,
+    gc_thread: Mutex<Option<GcThread>>,
 }
 
 impl std::fmt::Debug for Environment {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Environment")
-            .field("dir", &self.dir)
-            .field("read_only", &self.writer.is_none())
-            .field("high_address", &self.log.high_address())
+            .field("dir", &self.inner.dir)
+            .field("read_only", &self.inner.writer.is_none())
+            .field("high_address", &self.inner.log.high_address())
             .finish_non_exhaustive()
     }
 }
@@ -104,8 +126,9 @@ impl Environment {
     /// A writable environment takes the `xd.lck` lock (another Java or Rust
     /// process holding it gives [`Error::Locked`]), recovers from an unclean
     /// shutdown by cutting the log after the last complete commit, and marks
-    /// itself as open in `startup-metadata`. A read-only environment writes
-    /// nothing and takes no lock.
+    /// itself as open in `startup-metadata`. With `gc_enabled` it loads the
+    /// utilization profile and, with `gc_background_thread`, starts the GC
+    /// thread. A read-only environment writes nothing and takes no lock.
     pub fn open(path: impl AsRef<Path>, config: EnvConfig) -> Result<Self> {
         let dir = path.as_ref().to_path_buf();
         if !dir.is_dir() {
@@ -138,55 +161,64 @@ impl Environment {
             log.high_address(),
             config.read_only
         );
-        Ok(Self {
+        let gc_on = config.gc_enabled && !config.read_only;
+        let thread = gc_on && config.gc_background_thread;
+        let period = Duration::from_millis(config.gc_run_period_ms.max(1));
+        let inner = Arc::new(EnvInner {
             id: NEXT_ENV_ID.fetch_add(1, Ordering::Relaxed),
             dir,
             config,
             log,
-            snapshot: ArcSwap::from_pointee(Snapshot { root }),
+            snapshot: ArcSwap::from_pointee(Snapshot {
+                root,
+                token: Arc::new(Token::default()),
+            }),
             writer,
+            gc: Mutex::new(GcState::default()),
+            gc_run: Mutex::new(()),
+            gc_suspended: AtomicUsize::new(0),
             _lock: lock,
+        });
+        if gc_on {
+            let profile = gc::load_profile(&inner)?;
+            inner.gc.lock().profile = profile;
+        }
+        let gc_thread = if thread {
+            Some(GcThread::spawn(Arc::downgrade(&inner), period)?)
+        } else {
+            None
+        };
+        Ok(Self {
+            inner,
+            gc_thread: Mutex::new(gc_thread),
         })
     }
 
     /// Directory of the environment.
     pub fn location(&self) -> &Path {
-        &self.dir
+        &self.inner.dir
     }
 
     /// Configuration the environment was opened with.
     pub fn config(&self) -> &EnvConfig {
-        &self.config
+        &self.inner.config
     }
 
     /// `true` if the environment was opened read-only.
     pub fn is_read_only(&self) -> bool {
-        self.writer.is_none()
+        self.inner.is_read_only()
     }
 
     /// Starts a read-only transaction on the latest committed snapshot
     /// (Java: `beginReadonlyTransaction`). Never blocks.
     pub fn begin_read_only_transaction(&self) -> Result<Transaction<'_>> {
-        Ok(Transaction::read_only(self, self.snapshot.load_full()))
+        Ok(self.inner.begin_read_only_transaction())
     }
 
     /// Starts a write transaction (Java: `beginTransaction`). Waits while
     /// another write transaction of this environment is open.
     pub fn begin_transaction(&self) -> Result<Transaction<'_>> {
-        let writer = self
-            .writer
-            .as_ref()
-            .ok_or_else(|| Error::ReadOnly("environment is opened read-only".into()))?;
-        let guard = writer.lock();
-        if guard.closed {
-            return Err(Error::InvalidArgument("environment is closed".into()));
-        }
-        // Loaded under the writer lock: nobody can commit in between.
-        Ok(Transaction::writable(
-            self,
-            self.snapshot.load_full(),
-            guard,
-        ))
+        self.inner.begin_transaction()
     }
 
     /// Alias of [`begin_transaction`](Self::begin_transaction) (Java:
@@ -214,17 +246,7 @@ impl Environment {
         &self,
         f: impl FnOnce(&Transaction<'_>) -> Result<T>,
     ) -> Result<T> {
-        let txn = self.begin_transaction()?;
-        match f(&txn) {
-            Ok(v) => {
-                txn.commit()?;
-                Ok(v)
-            }
-            Err(e) => {
-                txn.abort();
-                Err(e)
-            }
-        }
+        self.inner.compute_in_transaction(f)
     }
 
     /// Like [`compute_in_transaction`](Self::compute_in_transaction) without
@@ -248,6 +270,189 @@ impl Environment {
     /// * A missing store cannot be created in a read-only transaction
     ///   ([`Error::ReadOnly`]).
     pub fn open_store(
+        &self,
+        name: &str,
+        config: StoreConfig,
+        txn: &Transaction<'_>,
+    ) -> Result<Store> {
+        self.inner.open_store(name, config, txn)
+    }
+
+    /// `true` if a store called `name` exists (Java: `storeExists`).
+    pub fn store_exists(&self, name: &str, txn: &Transaction<'_>) -> Result<bool> {
+        self.inner.store_exists(name, txn)
+    }
+
+    /// Names of all stores, without internal ones (Java:
+    /// `getAllStoreNames`).
+    pub fn all_store_names(&self, txn: &Transaction<'_>) -> Result<Vec<String>> {
+        self.inner.check_txn(txn)?;
+        txn.store_names()
+    }
+
+    /// Removes the store `name` and its data (Java: `removeStore`).
+    pub fn remove_store(&self, name: &str, txn: &Transaction<'_>) -> Result<()> {
+        self.inner.check_txn(txn)?;
+        let meta = txn
+            .store_meta(name)?
+            .ok_or_else(|| Error::NotFound(format!("store '{name}'")))?;
+        txn.remove_store(meta)
+    }
+
+    /// Removes all data of the store `name` (Java: `truncateStore`). Like
+    /// in Java the store gets a new identity: reopen it with
+    /// [`open_store`](Self::open_store) after truncating.
+    pub fn truncate_store(&self, name: &str, txn: &Transaction<'_>) -> Result<()> {
+        self.inner.check_txn(txn)?;
+        let meta = txn
+            .store_meta(name)?
+            .ok_or_else(|| Error::NotFound(format!("store '{name}'")))?;
+        txn.truncate_store(meta)
+    }
+
+    /// Runs one GC cycle now in the calling thread: deletes cleaned files
+    /// that no transaction can read any more, and cleans the most fragmented
+    /// files if the log's utilization is below `gc_min_utilization` (Java:
+    /// `gc()` wakes the GC thread instead). Does nothing while suspended or
+    /// when the GC is disabled.
+    pub fn gc(&self) -> Result<()> {
+        if !self.inner.config.gc_enabled || self.inner.is_read_only() {
+            return Ok(());
+        }
+        gc::run_cycle(&self.inner).map(|_| ())
+    }
+
+    /// Suspends the GC (Java: `suspendGC`); calls nest.
+    pub fn suspend_gc(&self) {
+        self.inner.gc_suspended.fetch_add(1, Ordering::SeqCst);
+        // Wait for a running cycle to finish.
+        drop(self.inner.gc_run.lock());
+    }
+
+    /// Resumes the GC after [`suspend_gc`](Self::suspend_gc) (Java:
+    /// `resumeGC`).
+    pub fn resume_gc(&self) {
+        let _ = self
+            .inner
+            .gc_suspended
+            .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1));
+    }
+
+    /// Closes the environment: stops the GC, stores the utilization profile,
+    /// completes the last log page, syncs, and marks the environment as
+    /// correctly closed in `startup-metadata`. Dropping the environment does
+    /// the same but can only log errors.
+    pub fn close(self) -> Result<()> {
+        self.close_inner()
+    }
+
+    fn close_inner(&self) -> Result<()> {
+        if let Some(t) = self.gc_thread.lock().take() {
+            t.stop();
+        }
+        self.inner.close()
+    }
+}
+
+impl Drop for Environment {
+    fn drop(&mut self) {
+        if let Err(e) = self.close_inner() {
+            log::error!("xodus: closing {} failed: {e}", self.inner.dir.display());
+        }
+    }
+}
+
+impl EnvInner {
+    pub(crate) fn log(&self) -> &LogReader {
+        &self.log
+    }
+
+    pub(crate) fn dir(&self) -> &Path {
+        &self.dir
+    }
+
+    pub(crate) fn config(&self) -> &EnvConfig {
+        &self.config
+    }
+
+    pub(crate) fn id(&self) -> u64 {
+        self.id
+    }
+
+    pub(crate) fn is_read_only(&self) -> bool {
+        self.writer.is_none()
+    }
+
+    pub(crate) fn gc(&self) -> &Mutex<GcState> {
+        &self.gc
+    }
+
+    pub(crate) fn gc_run_lock(&self) -> MutexGuard<'_, ()> {
+        self.gc_run.lock()
+    }
+
+    pub(crate) fn gc_suspended(&self) -> bool {
+        self.gc_suspended.load(Ordering::SeqCst) > 0
+    }
+
+    pub(crate) fn policy(&self) -> Policy {
+        Policy {
+            max: self.config.tree_max_page_size as usize,
+            dup_max: self.config.tree_dup_max_page_size as usize,
+        }
+    }
+
+    /// Publishes a new committed root; returns its snapshot.
+    pub(crate) fn publish(&self, root: DatabaseRoot) -> Arc<Snapshot> {
+        let token = Arc::new(Token::default());
+        let _ = self.snapshot.load().token.next.set(token.clone());
+        let snapshot = Arc::new(Snapshot {
+            root: Some(root),
+            token,
+        });
+        self.snapshot.store(snapshot.clone());
+        snapshot
+    }
+
+    pub(crate) fn begin_read_only_transaction(&self) -> Transaction<'_> {
+        Transaction::read_only(self, self.snapshot.load_full())
+    }
+
+    pub(crate) fn begin_transaction(&self) -> Result<Transaction<'_>> {
+        let writer = self
+            .writer
+            .as_ref()
+            .ok_or_else(|| Error::ReadOnly("environment is opened read-only".into()))?;
+        let guard = writer.lock();
+        if guard.closed {
+            return Err(Error::InvalidArgument("environment is closed".into()));
+        }
+        // Loaded under the writer lock: nobody can commit in between.
+        Ok(Transaction::writable(
+            self,
+            self.snapshot.load_full(),
+            guard,
+        ))
+    }
+
+    pub(crate) fn compute_in_transaction<T>(
+        &self,
+        f: impl FnOnce(&Transaction<'_>) -> Result<T>,
+    ) -> Result<T> {
+        let txn = self.begin_transaction()?;
+        match f(&txn) {
+            Ok(v) => {
+                txn.commit()?;
+                Ok(v)
+            }
+            Err(e) => {
+                txn.abort();
+                Err(e)
+            }
+        }
+    }
+
+    pub(crate) fn open_store(
         &self,
         name: &str,
         config: StoreConfig,
@@ -282,50 +487,47 @@ impl Environment {
         Ok(Store::new(self.id, name, meta.structure_id, meta.kind))
     }
 
-    /// `true` if a store called `name` exists (Java: `storeExists`).
-    pub fn store_exists(&self, name: &str, txn: &Transaction<'_>) -> Result<bool> {
+    pub(crate) fn store_exists(&self, name: &str, txn: &Transaction<'_>) -> Result<bool> {
         self.check_txn(txn)?;
         Ok(txn.store_meta(name)?.is_some())
     }
 
-    /// Names of all stores, without internal ones (Java:
-    /// `getAllStoreNames`).
-    pub fn all_store_names(&self, txn: &Transaction<'_>) -> Result<Vec<String>> {
-        self.check_txn(txn)?;
-        txn.store_names()
+    pub(crate) fn check_txn(&self, txn: &Transaction<'_>) -> Result<()> {
+        if txn.env_id() != self.id {
+            return Err(Error::InvalidArgument(
+                "transaction belongs to another environment".into(),
+            ));
+        }
+        Ok(())
     }
 
-    /// Removes the store `name` and its data (Java: `removeStore`).
-    pub fn remove_store(&self, name: &str, txn: &Transaction<'_>) -> Result<()> {
-        self.check_txn(txn)?;
-        let meta = txn
-            .store_meta(name)?
-            .ok_or_else(|| Error::NotFound(format!("store '{name}'")))?;
-        txn.remove_store(meta)
+    /// Accounts the records a commit made unreachable.
+    pub(crate) fn fetch_expired(&self, expired: &[(u64, u64)]) {
+        if self.config.gc_enabled {
+            let files = self.log.files();
+            self.gc
+                .lock()
+                .fetch_expired(self.log.geometry(), expired, &files);
+        }
     }
 
-    /// Removes all data of the store `name` (Java: `truncateStore`). Like
-    /// in Java the store gets a new identity: reopen it with
-    /// [`open_store`](Self::open_store) after truncating.
-    pub fn truncate_store(&self, name: &str, txn: &Transaction<'_>) -> Result<()> {
-        self.check_txn(txn)?;
-        let meta = txn
-            .store_meta(name)?
-            .ok_or_else(|| Error::NotFound(format!("store '{name}'")))?;
-        txn.truncate_store(meta)
-    }
-
-    /// Closes the environment: completes the last log page, syncs, and marks
-    /// it as correctly closed in `startup-metadata`. Dropping the
-    /// environment does the same but can only log errors.
-    pub fn close(self) -> Result<()> {
-        self.close_inner()
-    }
-
-    fn close_inner(&self) -> Result<()> {
+    fn close(&self) -> Result<()> {
         let Some(writer) = &self.writer else {
             return Ok(());
         };
+        if self.config.gc_enabled {
+            let (closed, broken) = {
+                let w = writer.lock();
+                (w.closed, w.broken)
+            };
+            if !closed && !broken {
+                // Like Java's close: force-save the utilization profile.
+                let profile = self.gc.lock().profile.clone();
+                if profile.valid {
+                    self.compute_in_transaction(|txn| gc::save_profile(self, txn, &profile))?;
+                }
+            }
+        }
         let mut w = writer.lock();
         if w.closed {
             return Ok(());
@@ -351,42 +553,6 @@ impl Environment {
             from_zero_file: w.close_zero_file,
         };
         write_metadata(&self.dir, &meta)
-    }
-
-    pub(crate) fn log(&self) -> &LogReader {
-        &self.log
-    }
-
-    pub(crate) fn id(&self) -> u64 {
-        self.id
-    }
-
-    pub(crate) fn policy(&self) -> Policy {
-        Policy {
-            max: self.config.tree_max_page_size as usize,
-            dup_max: self.config.tree_dup_max_page_size as usize,
-        }
-    }
-
-    pub(crate) fn publish(&self, snapshot: Arc<Snapshot>) {
-        self.snapshot.store(snapshot);
-    }
-
-    fn check_txn(&self, txn: &Transaction<'_>) -> Result<()> {
-        if txn.env_id() != self.id {
-            return Err(Error::InvalidArgument(
-                "transaction belongs to another environment".into(),
-            ));
-        }
-        Ok(())
-    }
-}
-
-impl Drop for Environment {
-    fn drop(&mut self) {
-        if let Err(e) = self.close_inner() {
-            log::error!("xodus: closing {} failed: {e}", self.dir.display());
-        }
     }
 }
 

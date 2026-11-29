@@ -296,3 +296,13 @@ fun tryOpen(dir: File) {
         throw e
     }
 }
+
+/**
+ * Opens a copy with Java's default configuration (GC enabled), so Java loads
+ * the utilization profile: an inconsistent profile makes Java log
+ * "Queueing ComputeUtilizationFromScratchJob". Returns the dump.
+ */
+fun verifyWithGc(dir: File): String {
+    // One open only: a second open would see the profile Java itself saved at close.
+    return dumpEnvWith(dir, EnvironmentConfig().setGcStartIn(60_000))
+}

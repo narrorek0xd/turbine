@@ -845,6 +845,52 @@ fn delete_node(
     }
 }
 
+/// `true` if a saved node below `child` lies in `[lo, hi)`; nodes are written
+/// after their children, so subtrees whose top node lies below `lo` are skipped.
+fn node_has(log: &LogReader, child: &PChild, lo: u64, hi: u64) -> Result<bool> {
+    if let PChild::Saved(a) = child {
+        if *a < lo {
+            return Ok(false);
+        }
+        if *a < hi {
+            return Ok(true);
+        }
+    }
+    let n = resolve(log, child)?;
+    for i in 0..n.children.len() {
+        if node_has(log, &n.children.get(i).1, lo, hi)? {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// Rewrites the children of `node` that are (or lead to) nodes in `[lo, hi)`.
+fn reclaim_node(
+    log: &LogReader,
+    node: &mut Node,
+    lo: u64,
+    hi: u64,
+    expired: &mut Vec<u64>,
+) -> Result<()> {
+    let n = node.children.len();
+    let hits: Vec<usize> = (0..n)
+        .map(|i| node_has(log, &node.children.get(i).1, lo, hi).map(|h| (i, h)))
+        .collect::<Result<Vec<_>>>()?
+        .into_iter()
+        .filter_map(|(i, h)| h.then_some(i))
+        .collect();
+    if hits.is_empty() {
+        return Ok(());
+    }
+    let list = mem_children(node);
+    for i in hits {
+        let child = child_mut(log, &mut list[i].1, expired)?;
+        reclaim_node(log, child, lo, hi, expired)?;
+    }
+    Ok(())
+}
+
 /// A Patricia tree being modified in a write transaction.
 #[derive(Debug, Clone)]
 pub(crate) struct PatriciaMut {
@@ -972,6 +1018,43 @@ impl PatriciaMut {
     /// `true` if nothing was modified since [`from_root`](Self::from_root).
     pub fn is_unmodified(&self) -> bool {
         !self.modified && self.origin.is_some()
+    }
+
+    /// Calls `f` with the address of every record of the committed part of
+    /// the tree (root record and saved nodes).
+    pub fn walk_addresses(&self, log: &LogReader, f: &mut dyn FnMut(u64)) -> Result<()> {
+        if let (false, Some(a)) = (self.modified, self.origin) {
+            f(a);
+        }
+        let mut todo: Vec<PChild> = (0..self.root.children.len())
+            .map(|i| self.root.children.get(i).1)
+            .collect();
+        while let Some(c) = todo.pop() {
+            if let PChild::Saved(a) = c {
+                f(a);
+            }
+            let n = resolve(log, &c)?;
+            todo.extend((0..n.children.len()).map(|i| n.children.get(i).1));
+        }
+        Ok(())
+    }
+
+    /// Marks every node with an address in `[lo, hi)` for rewriting (Java:
+    /// `reclaimByTreeIteration`). Returns `true` if the tree changed.
+    pub fn reclaim(&mut self, log: &LogReader, lo: u64, hi: u64) -> Result<bool> {
+        let origin_in = self.origin.is_some_and(|a| a >= lo && a < hi);
+        let inner = (0..self.root.children.len())
+            .map(|i| node_has(log, &self.root.children.get(i).1, lo, hi))
+            .collect::<Result<Vec<bool>>>()?
+            .into_iter()
+            .any(|b| b);
+        if !origin_in && !inner {
+            return Ok(false);
+        }
+        let root = Arc::make_mut(&mut self.root);
+        reclaim_node(log, root, lo, hi, &mut self.expired)?;
+        self.modified = true;
+        Ok(true)
     }
 
     /// Writes all modified nodes (children before parents, v1 children) and

@@ -6,7 +6,7 @@ use super::meta::{
     store_name_key, structure_id_key,
 };
 use super::store::Store;
-use super::{Environment, Snapshot, WriterState};
+use super::{EnvInner, Snapshot, Token, WriterState};
 use crate::xodus::codec::write_varint;
 use crate::xodus::error::{Error, Result};
 use crate::xodus::logfile::{DATABASE_ROOT_TYPE, LogReader, LogWriter};
@@ -35,7 +35,12 @@ impl MutTree {
         }
     }
 
-    fn load(log: &LogReader, kind: TreeKind, root: Option<u64>, policy: Policy) -> Result<Self> {
+    pub(crate) fn load(
+        log: &LogReader,
+        kind: TreeKind,
+        root: Option<u64>,
+        policy: Policy,
+    ) -> Result<Self> {
         Ok(match (root, kind.prefixing) {
             (None, _) => Self::empty(kind, policy),
             (Some(a), true) => Self::P(PatriciaMut::from_root(log, a)?),
@@ -61,6 +66,30 @@ impl MutTree {
         match self {
             Self::B(t) => t.save(log, w, structure_id),
             Self::P(t) => t.save(log, w, structure_id),
+        }
+    }
+
+    /// Records made unreachable by the modifications so far.
+    fn expired(&self) -> &[u64] {
+        match self {
+            Self::B(t) => &t.expired,
+            Self::P(t) => &t.expired,
+        }
+    }
+
+    /// Visits every record of the committed tree.
+    pub(crate) fn walk_addresses(&self, log: &LogReader, f: &mut dyn FnMut(u64)) -> Result<()> {
+        match self {
+            Self::B(t) => t.walk_addresses(log, f),
+            Self::P(t) => t.walk_addresses(log, f),
+        }
+    }
+
+    /// GC: marks records in `[lo, hi)` for rewriting.
+    pub(crate) fn reclaim(&mut self, log: &LogReader, lo: u64, hi: u64) -> Result<bool> {
+        match self {
+            Self::B(t) => t.reclaim(log, lo, hi),
+            Self::P(t) => t.reclaim(log, lo, hi),
         }
     }
 
@@ -110,14 +139,16 @@ pub(crate) struct WriteState<'env> {
     created: Vec<StoreMeta>,
     removed: Vec<StoreMeta>,
     last_structure_id: u32,
+    /// GC: address ranges whose MetaTree records must be rewritten.
+    meta_reclaim: Vec<(u64, u64)>,
 }
 
-/// A transaction over a fixed snapshot of an [`Environment`].
+/// A transaction over a fixed snapshot of an [`Environment`](super::Environment).
 ///
 /// Everything read through one transaction comes from the same committed
 /// state, regardless of concurrent commits (MVCC). Read-only transactions
 /// never block and never block others. Write transactions are serialized:
-/// [`Environment::begin_transaction`] waits while another one is open, and
+/// [`Environment::begin_transaction`](super::Environment::begin_transaction) waits while another one is open, and
 /// a write transaction sees its own uncommitted changes.
 ///
 /// A transaction is tied to the thread that started it, like in Java, and
@@ -130,7 +161,7 @@ pub(crate) struct WriteState<'env> {
 ///
 /// Dropping a transaction aborts it.
 pub struct Transaction<'env> {
-    env: &'env Environment,
+    env: &'env EnvInner,
     snapshot: RefCell<Arc<Snapshot>>,
     meta: RefCell<Option<Option<MetaTree<'env>>>>,
     write: Option<RefCell<WriteState<'env>>>,
@@ -147,7 +178,7 @@ impl std::fmt::Debug for Transaction<'_> {
 }
 
 impl<'env> Transaction<'env> {
-    pub(crate) fn read_only(env: &'env Environment, snapshot: Arc<Snapshot>) -> Self {
+    pub(crate) fn read_only(env: &'env EnvInner, snapshot: Arc<Snapshot>) -> Self {
         Self {
             env,
             snapshot: RefCell::new(snapshot),
@@ -158,7 +189,7 @@ impl<'env> Transaction<'env> {
     }
 
     pub(crate) fn writable(
-        env: &'env Environment,
+        env: &'env EnvInner,
         snapshot: Arc<Snapshot>,
         guard: MutexGuard<'env, WriterState>,
     ) -> Self {
@@ -173,6 +204,7 @@ impl<'env> Transaction<'env> {
                 created: Vec::new(),
                 removed: Vec::new(),
                 last_structure_id,
+                meta_reclaim: Vec::new(),
             })),
             _not_send: PhantomData,
         }
@@ -183,9 +215,29 @@ impl<'env> Transaction<'env> {
         self.write.is_none()
     }
 
-    /// The environment this transaction belongs to.
-    pub fn environment(&self) -> &'env Environment {
-        self.env
+    /// Liveness token of the pinned snapshot (GC file deletion).
+    pub(crate) fn snapshot_token(&self) -> Arc<Token> {
+        self.snapshot.borrow().token.clone()
+    }
+
+    /// GC: marks every record in `[lo, hi)` that is reachable from this
+    /// transaction's snapshot for rewriting at commit.
+    pub(crate) fn reclaim_range(&self, lo: u64, hi: u64) -> Result<()> {
+        let log = self.env.log();
+        let Some(meta) = self.meta_tree()? else {
+            return Ok(());
+        };
+        for s in meta.stores()? {
+            let store = Store::new(self.env.id(), &s.name, s.structure_id, s.kind);
+            let loaded = self.write_state()?.trees.contains_key(&s.structure_id);
+            let changed = self.with_tree_mut(&store, |log, _, t| t.reclaim(log, lo, hi))?;
+            if !changed && !loaded {
+                self.write_state()?.trees.remove(&s.structure_id);
+            }
+        }
+        let _ = log;
+        self.write_state()?.meta_reclaim.push((lo, hi));
+        Ok(())
     }
 
     /// Ends the transaction without applying anything (Java: `abort`).
@@ -355,6 +407,7 @@ impl<'env> Transaction<'env> {
         let mut w = self.write_state()?;
         let changed = !w.created.is_empty()
             || !w.removed.is_empty()
+            || !w.meta_reclaim.is_empty()
             || w.trees.values().any(|(_, t)| !t.is_unmodified());
         if !changed {
             return Ok(());
@@ -371,16 +424,15 @@ impl<'env> Transaction<'env> {
             .ok_or_else(|| Error::Corrupted("writable environment without a root".into()))?;
         let result = self.write_commit(&mut w, &root);
         match result {
-            Ok(new_root) => {
-                let snapshot = Arc::new(Snapshot {
-                    root: Some(new_root),
-                });
-                self.env.publish(snapshot.clone());
+            Ok((new_root, expired)) => {
+                let snapshot = self.env.publish(new_root);
                 w.guard.last_structure_id = w.last_structure_id;
                 w.trees.clear();
                 w.created.clear();
                 w.removed.clear();
+                w.meta_reclaim.clear();
                 drop(w);
+                self.env.fetch_expired(&expired);
                 *self.snapshot.borrow_mut() = snapshot;
                 *self.meta.borrow_mut() = None;
                 Ok(())
@@ -397,10 +449,32 @@ impl<'env> Transaction<'env> {
     /// Writes the commit (Java: `ReadWriteTransaction.doCommit` +
     /// `MetaTreeImpl.saveMetaTree`): removed stores, created stores, every
     /// modified tree, the MetaTree and the `DatabaseRoot`.
-    fn write_commit(&self, w: &mut WriteState<'env>, root: &DatabaseRoot) -> Result<DatabaseRoot> {
+    /// Also returns the `(address, length)` of every record the commit made
+    /// unreachable, for the GC utilization profile.
+    #[allow(clippy::type_complexity)]
+    fn write_commit(
+        &self,
+        w: &mut WriteState<'env>,
+        root: &DatabaseRoot,
+    ) -> Result<(DatabaseRoot, Vec<(u64, u64)>)> {
         let log = self.env.log();
         let policy = self.env.policy();
+        let gc = self.env.config().gc_enabled;
+        let mut expired_addrs: Vec<u64> = Vec::new();
         let mut meta = BTreeMut::from_root(log, root.meta_root, false, policy)?;
+        for &(lo, hi) in &w.meta_reclaim {
+            meta.reclaim(log, lo, hi)?;
+        }
+        if gc {
+            // All records of removed stores expire (Java: getTreeLoggables).
+            let committed = self.meta_tree()?;
+            for s in &w.removed {
+                if let Some(m) = &committed {
+                    let tree = MutTree::load(log, s.kind, m.root_address(s.structure_id)?, policy)?;
+                    tree.walk_addresses(log, &mut |a| expired_addrs.push(a))?;
+                }
+            }
+        }
         for s in &w.removed {
             meta.delete(log, &store_name_key(&s.name), None)?;
             meta.delete(log, &structure_id_key(s.structure_id), None)?;
@@ -422,14 +496,35 @@ impl<'env> Transaction<'env> {
             write_varint(&mut value, tree_root);
             meta.put(log, &structure_id_key(*sid), &value)?;
         }
+        if gc {
+            for (_, t) in w.trees.values() {
+                expired_addrs.extend_from_slice(t.expired());
+            }
+        }
         let meta_root = meta.save(log, writer, META_TREE_ID)?;
         let data = encode_database_root(meta_root, w.last_structure_id);
         let address = writer.write(log, DATABASE_ROOT_TYPE, 0, &data)?;
+        // Java counts the new root as expired right away (saveMetaTree).
+        let root_len = writer.high() - address;
         writer.end_commit(log)?;
-        Ok(DatabaseRoot {
-            address,
-            meta_root,
-            last_structure_id: w.last_structure_id,
-        })
+        let mut expired = Vec::new();
+        if gc {
+            expired_addrs.extend_from_slice(&meta.expired);
+            expired_addrs.sort_unstable();
+            expired_addrs.dedup();
+            for a in expired_addrs {
+                expired.push((a, log.read(a)?.length()));
+            }
+            expired.push((address, root_len));
+        }
+        expired.append(&mut writer.padding);
+        Ok((
+            DatabaseRoot {
+                address,
+                meta_root,
+                last_structure_id: w.last_structure_id,
+            },
+            expired,
+        ))
     }
 }

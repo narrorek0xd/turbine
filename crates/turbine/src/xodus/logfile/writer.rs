@@ -37,6 +37,9 @@ pub(crate) struct LogWriter {
     sync_period: Duration,
     last_sync: Instant,
     full_file_readonly: bool,
+    /// Null padding written for records (address, address space used);
+    /// the GC counts it as free space like Java does.
+    pub(crate) padding: Vec<(u64, u64)>,
 }
 
 impl std::fmt::Debug for LogWriter {
@@ -102,6 +105,7 @@ impl LogWriter {
             sync_period: Duration::from_millis(config.sync_period_ms),
             last_sync: Instant::now(),
             full_file_readonly: config.full_file_readonly,
+            padding: Vec::new(),
         })
     }
 
@@ -216,6 +220,15 @@ impl LogWriter {
         Ok(self.page_addr - start)
     }
 
+    fn pad_file_tracked(&mut self, log: &LogReader) -> Result<()> {
+        let start = self.high();
+        self.pad_file(log)?;
+        if self.high() > start {
+            self.padding.push((start, self.high() - start));
+        }
+        Ok(())
+    }
+
     /// Pads the rest of the current file with nulls (Java: `padWithNulls`).
     pub fn pad_file(&mut self, log: &LogReader) -> Result<()> {
         if self.written == 0 && self.page_addr.is_multiple_of(self.g.file_size) {
@@ -261,7 +274,9 @@ impl LogWriter {
             return Ok(None);
         }
         if delta > 0 {
-            self.pad_page(log)?;
+            let start = self.high();
+            let used = self.pad_page(log)?;
+            self.padding.push((start, used));
             self.ensure_file(log)?;
         }
         let address = self.high();
@@ -282,7 +297,7 @@ impl LogWriter {
         if let Some(a) = self.write_continuously(log, kind, structure_id, data)? {
             return Ok(a);
         }
-        self.pad_file(log)?;
+        self.pad_file_tracked(log)?;
         self.write_continuously(log, kind, structure_id, data)?
             .ok_or_else(|| {
                 Error::InvalidArgument(format!(
@@ -303,7 +318,7 @@ impl LogWriter {
     ) -> Result<Option<u64>> {
         let r = self.write_continuously(log, kind, structure_id, data)?;
         if r.is_none() {
-            self.pad_file(log)?;
+            self.pad_file_tracked(log)?;
         }
         Ok(r)
     }

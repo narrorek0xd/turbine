@@ -26,6 +26,7 @@ fun main(args: Array<String>) {
             "dump-log" -> print(dumpLog(File(arg(args, 1))))
             "gen-vectors" -> genVectors(File(arg(args, 1)))
             "verify" -> print(onCopy(File(arg(args, 1))) { dumpEnv(it, readOnly = false) })
+            "verify-gc" -> print(onCopy(File(arg(args, 1))) { verifyWithGc(it) })
             "append" -> appendFromJava(File(arg(args, 1)))
             "lock-hold" -> lockHold(File(arg(args, 1)))
             "try-open" -> tryOpen(File(arg(args, 1)))
@@ -49,6 +50,8 @@ private fun usage(): Nothing {
           |  dump <dir>
           |  dump-log <dir>
           |  verify <dir>      open a copy read-write (Java's checks run), print the dump
+          |  verify-gc <dir>   like verify, but with Java's GC enabled (its log shows whether the
+          |                    utilization profile is reused or recomputed)
           |  append <dir>      write the store "java" in place (Java appends to a Rust log)
           |  lock-hold <dir>   open, print "locked", wait until killed
           |  try-open <dir>    print "opened" (exit 0) or "locked" (exit 3)""".trimMargin()
@@ -66,9 +69,12 @@ fun fail(msg: String): Nothing {
  * values in lowercase hex; byte strings longer than 64 bytes are written as
  * `#<length>:<xxh64 seed 0, hex>`. The Rust side produces the same text.
  */
-fun dumpEnv(dir: File, readOnly: Boolean = true): String {
+fun dumpEnv(dir: File, readOnly: Boolean = true): String =
+    dumpEnvWith(dir, fixtureConfig().setEnvIsReadonly(readOnly))
+
+fun dumpEnvWith(dir: File, cfg: jetbrains.exodus.env.EnvironmentConfig): String {
     val sb = StringBuilder()
-    val env = Environments.newInstance(dir, fixtureConfig().setEnvIsReadonly(readOnly))
+    val env = Environments.newInstance(dir, cfg)
     try {
         env.executeInReadonlyTransaction { txn ->
             for (name in env.getAllStoreNames(txn).sorted()) {

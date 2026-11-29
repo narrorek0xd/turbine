@@ -133,3 +133,24 @@ A new environment starts with an empty MetaTree root (`82 81 82 80 81`: type 2, 
 ### 5.3 Open / close
 - Open writable: lock `xd.lck`; if not closed correctly, cut the log after the last valid `DatabaseRoot` and complete its page; write the "open" stub metadata (§2.4).
 - Close: pad the last page, `fsync`, write metadata with the root address and the closed flag.
+
+## 6. Garbage collection (verified in M6 against Java 3.1)
+
+### 6.1 Utilization profile — store `exodus.gc.up`
+
+- Internal store (hidden from `getAllStoreNames`), BTree without duplicates, present only when GC is enabled.
+- Key: file address (multiple of the file size) as `LongBinding.writeCompressed`; value: free bytes in that file as a log varint.
+- Consistent iff the keys with non-zero values are exactly the existing `.xd` files; otherwise Java recomputes it from all reachable records (the MetaTree is not counted).
+- Written after each cleaning commit and on close (in its own commit).
+
+### 6.2 Accounting
+
+- Free bytes of a file grow by the full length (header + data) of every record a commit makes unreachable, by null padding written in that file (with the page footers it spans), and by the previous `DatabaseRoot`.
+- Useful file size = file size minus one footer (8 bytes) per page.
+
+### 6.3 Cycle
+
+1. Candidates: all files except the newest `gc.fileMinAge` (default 2) and files already waiting for deletion; a file without an entry counts as entirely free.
+2. Files with more than `100 − gc.minUtilization` % free, most free first, are taken until the total free share of the candidates drops to that limit.
+3. One write transaction walks every store, the profile store and the MetaTree, rewrites every reachable page/node in the chosen files, resets their entries to 0, saves the profile and commits.
+4. A cleaned file is deleted once no snapshot older than the cleaning commit is alive and `gc.filesDeletionDelay` has passed. Deleted files leave gaps in the address space (section 2.1).

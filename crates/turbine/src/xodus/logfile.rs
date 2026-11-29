@@ -177,6 +177,21 @@ impl Loggable {
         self.kind == NULL_TYPE
     }
 
+    /// Bytes of the record without page footers (Java: `Loggable.length()`),
+    /// the unit of the GC utilization profile.
+    pub fn length(&self) -> u64 {
+        match self.kind {
+            NULL_TYPE => 1,
+            HASH_CODE_TYPE => HASH_CODE_LOGGABLE_LEN,
+            _ => {
+                let n = self.data.len() as u64;
+                1 + super::codec::varint_len(u64::from(self.structure_id)) as u64
+                    + super::codec::varint_len(n) as u64
+                    + n
+            }
+        }
+    }
+
     /// Hash-code record.
     #[cfg_attr(not(test), allow(dead_code))]
     pub fn is_hash_code(&self) -> bool {
@@ -457,6 +472,20 @@ impl LogReader {
     pub(crate) fn publish_tail(&self, tail: Option<(u64, Bytes)>, high_address: u64) {
         self.tail.store(Arc::new(tail));
         self.high_address.store(high_address, Ordering::Release);
+    }
+
+    /// Forgets a file deleted by the GC and its cached pages.
+    pub(crate) fn remove_file(&self, address: u64) {
+        self.files.rcu(|m| {
+            let mut m = BTreeMap::clone(m);
+            m.remove(&address);
+            m
+        });
+        let mut page = address;
+        while page < address + self.geometry.file_size {
+            self.cache.remove(&page);
+            page += self.geometry.page_size;
+        }
     }
 
     /// Forgets everything at or after `address` (recovery truncation):

@@ -262,6 +262,81 @@ fn java_recovers_crashed_rust_environment() {
     }
 }
 
+/// M6: Java opens an environment collected by the Rust GC, reuses the
+/// utilization profile (no recomputation from scratch) and reads the same data.
+#[test]
+fn java_reuses_profile_after_rust_gc() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut cfg = EnvConfig::default();
+    cfg.log_file_size = 128 * 1024;
+    cfg.gc_background_thread = false;
+    cfg.gc_files_deletion_delay_ms = 0;
+    let env = Environment::open(tmp.path(), cfg).unwrap();
+    for round in 0..60u32 {
+        env.execute_in_transaction(|txn| {
+            let s = env.open_store("s", StoreConfig::WithoutDuplicates, txn)?;
+            let p = env.open_store("p", StoreConfig::WithDuplicatesWithPrefixing, txn)?;
+            for k in 0..200u32 {
+                let mut v = round.to_be_bytes().to_vec();
+                v.resize(300, k as u8);
+                s.put(txn, &k.to_be_bytes(), &v)?;
+            }
+            p.put(
+                txn,
+                &str_val(&format!("k{}", round % 7)),
+                &round.to_be_bytes(),
+            )?;
+            Ok(())
+        })
+        .unwrap();
+    }
+    for _ in 0..20 {
+        env.gc().unwrap();
+    }
+    let ours = dump_open(&env);
+    env.close().unwrap();
+    assert!(
+        !tmp.path().join("00000000000.xd").exists(),
+        "the Rust GC did not delete the first file"
+    );
+    let out = java(&["verify-gc", tmp.path().to_str().unwrap()])
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "{stderr}");
+    assert!(
+        !stderr.contains("ComputeUtilizationFromScratch"),
+        "Java recomputed the utilization profile:\n{stderr}"
+    );
+    assert_eq!(String::from_utf8(out.stdout).unwrap(), ours);
+}
+
+/// Control for the test above: without a saved profile Java does log the
+/// recomputation, so the absence of that line there is meaningful.
+#[test]
+fn java_recomputes_missing_profile() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut cfg = EnvConfig::default();
+    cfg.log_file_size = 128 * 1024;
+    cfg.gc_enabled = false;
+    let env = Environment::open(tmp.path(), cfg).unwrap();
+    env.execute_in_transaction(|txn| {
+        let s = env.open_store("s", StoreConfig::WithoutDuplicates, txn)?;
+        for k in 0..1000u32 {
+            s.put(txn, &k.to_be_bytes(), &[7u8; 300])?;
+        }
+        Ok(())
+    })
+    .unwrap();
+    env.close().unwrap();
+    let out = java(&["verify-gc", tmp.path().to_str().unwrap()])
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "{stderr}");
+    assert!(stderr.contains("ComputeUtilizationFromScratch"), "{stderr}");
+}
+
 #[test]
 fn rust_lock_excludes_java() {
     let tmp = tempfile::tempdir().unwrap();

@@ -33,13 +33,25 @@ pub struct EnvConfig {
     pub tree_max_page_size: u32,
     /// Max entries in a duplicates sub-tree page (Java: `tree.dupMaxPageSize`).
     pub tree_dup_max_page_size: u32,
-    /// Run the background GC thread (Java: `gc.enabled`).
+    /// Enable the GC: keep the utilization profile `exodus.gc.up` and clean
+    /// fragmented files (Java: `gc.enabled`). With `gc_background_thread`
+    /// a `std::thread` does it periodically; otherwise only
+    /// [`Environment::gc`](crate::xodus::Environment::gc) runs it.
     pub gc_enabled: bool,
-    /// Minimum file utilization in percent below which GC cleans a file
-    /// (Java: `gc.minUtilization`).
+    /// Run the GC in a background thread (Java always does).
+    pub gc_background_thread: bool,
+    /// Target minimum utilization in percent of the log (Java:
+    /// `gc.minUtilization`).
     pub gc_min_utilization: u32,
-    /// Number of the most recent files GC never touches (Java: `gc.filesDelta`).
-    pub gc_files_delta: u32,
+    /// Number of the most recent files the GC never cleans (Java:
+    /// `gc.fileMinAge`).
+    pub gc_file_min_age: u32,
+    /// Delay before a cleaned file is deleted, in milliseconds (Java:
+    /// `gc.filesDeletionDelay`).
+    pub gc_files_deletion_delay_ms: u64,
+    /// Period of the background GC thread in milliseconds (Java:
+    /// `gc.runPeriod`).
+    pub gc_run_period_ms: u64,
 }
 
 impl Default for EnvConfig {
@@ -55,8 +67,11 @@ impl Default for EnvConfig {
             tree_max_page_size: 128,
             tree_dup_max_page_size: 8,
             gc_enabled: true,
+            gc_background_thread: true,
             gc_min_utilization: 50,
-            gc_files_delta: 3,
+            gc_file_min_age: 2,
+            gc_files_deletion_delay_ms: 5_000,
+            gc_run_period_ms: 5_000,
         }
     }
 }

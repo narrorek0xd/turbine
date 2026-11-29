@@ -1222,6 +1222,155 @@ impl BTreeMut {
         // committed tree is reopened from the returned root address.
         s.w.write(log, kind, structure_id, &data)
     }
+
+    /// Calls `f` with the address of every record of the committed part of
+    /// the tree (root record, pages, leaves, duplicates sub-trees).
+    pub fn walk_addresses(&self, log: &LogReader, f: &mut dyn FnMut(u64)) -> Result<()> {
+        if let (Child::Imm(_), Some(a)) = (&self.root, self.origin) {
+            f(a);
+        }
+        walk(log, &self.root, false, f)
+    }
+
+    /// Marks every record with an address in `[lo, hi)` for rewriting, so the
+    /// next save moves it to the end of the log (Java:
+    /// `reclaimByTreeIteration`). Returns `true` if the tree changed.
+    pub fn reclaim(&mut self, log: &LogReader, lo: u64, hi: u64) -> Result<bool> {
+        let origin_in = self.origin.is_some_and(|a| a >= lo && a < hi);
+        let (mut ctx, root) = self.ctx(log);
+        if !origin_in && !subtree_has(log, root, false, lo, hi)? {
+            return Ok(false);
+        }
+        make_mut(&mut ctx, root, false)?; // the root page is rewritten in any case
+        reclaim(&mut ctx, root, false, lo, hi)?;
+        Ok(true)
+    }
+}
+
+/// Visits the addresses of all saved records below `child`.
+fn walk(log: &LogReader, child: &Child, dup: bool, f: &mut dyn FnMut(u64)) -> Result<()> {
+    if let Child::Saved(a) = child {
+        f(*a);
+    }
+    let view = resolve(log, child, dup)?;
+    for i in 0..view.count() {
+        match &view {
+            PageView::Imm(p) if p.internal => walk(log, &Child::Saved(p.child_address(i)), dup, f)?,
+            PageView::Imm(p) => walk_leaf(log, p.key_address(i), f)?,
+            PageView::Mem(m) => match &m.entries[i].slot {
+                Slot::Child { child, .. } => walk(log, child, dup, f)?,
+                Slot::Leaf(a) => walk_leaf(log, *a, f)?,
+                Slot::Dup(t) => walk(log, &t.root, true, f)?,
+                Slot::Value(_) => {}
+            },
+        }
+    }
+    Ok(())
+}
+
+fn walk_leaf(log: &LogReader, address: u64, f: &mut dyn FnMut(u64)) -> Result<()> {
+    f(address);
+    let leaf = load_leaf(log, address)?;
+    if leaf.is_dup_root() {
+        walk(log, &Child::Imm(leaf.dup_tree()?.1), true, f)?;
+    }
+    Ok(())
+}
+
+/// `true` if some saved record below `child` lies in `[lo, hi)`. Records are
+/// always written after their children, so a subtree whose top record lies
+/// below `lo` holds nothing in the range.
+fn subtree_has(log: &LogReader, child: &Child, dup: bool, lo: u64, hi: u64) -> Result<bool> {
+    if let Child::Saved(a) = child {
+        if *a < lo {
+            return Ok(false);
+        }
+        if *a < hi {
+            return Ok(true);
+        }
+    }
+    let view = resolve(log, child, dup)?;
+    for i in 0..view.count() {
+        let hit = match &view {
+            PageView::Imm(p) if p.internal => {
+                subtree_has(log, &Child::Saved(p.child_address(i)), dup, lo, hi)?
+            }
+            PageView::Imm(p) => leaf_has(log, p.key_address(i), lo, hi)?,
+            PageView::Mem(m) => match &m.entries[i].slot {
+                Slot::Child { child, .. } => subtree_has(log, child, dup, lo, hi)?,
+                Slot::Leaf(a) => leaf_has(log, *a, lo, hi)?,
+                Slot::Dup(t) => subtree_has(log, &t.root, true, lo, hi)?,
+                Slot::Value(_) => false,
+            },
+        };
+        if hit {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// `true` if the leaf or (for a 7/8 leaf) its duplicates sub-tree has a
+/// record in `[lo, hi)`.
+fn leaf_has(log: &LogReader, address: u64, lo: u64, hi: u64) -> Result<bool> {
+    if address < lo {
+        return Ok(false);
+    }
+    if address < hi {
+        return Ok(true);
+    }
+    let leaf = load_leaf(log, address)?;
+    if !leaf.is_dup_root() {
+        return Ok(false);
+    }
+    subtree_has(log, &Child::Imm(leaf.dup_tree()?.1), true, lo, hi)
+}
+
+/// Rewrites every page and leaf below `child` that lies in `[lo, hi)`,
+/// together with the pages on the path to it.
+fn reclaim(ctx: &mut Ctx<'_>, child: &mut Child, dup: bool, lo: u64, hi: u64) -> Result<bool> {
+    if !subtree_has(ctx.log, child, dup, lo, hi)? {
+        return Ok(false);
+    }
+    let log = ctx.log;
+    let page = make_mut(ctx, child, dup)?;
+    for e in &mut page.entries {
+        match &mut e.slot {
+            Slot::Child { first_leaf, child } => {
+                if reclaim(ctx, child, dup, lo, hi)? {
+                    *first_leaf = None;
+                }
+            }
+            Slot::Leaf(a) => {
+                let a = *a;
+                if !leaf_has(log, a, lo, hi)? {
+                    continue;
+                }
+                ctx.expired.push(a);
+                let leaf = load_leaf(log, a)?;
+                e.slot = if leaf.is_dup_root() {
+                    let (size, root) = leaf.dup_tree()?;
+                    let mut tree = DupTree {
+                        size,
+                        root: Child::Imm(root),
+                    };
+                    reclaim(ctx, &mut tree.root, true, lo, hi)?;
+                    Slot::Dup(Arc::new(tree))
+                } else {
+                    Slot::Value(leaf.rest)
+                };
+            }
+            Slot::Dup(t) => {
+                if subtree_has(log, &t.root, true, lo, hi)? {
+                    let mut tree = DupTree::clone(t);
+                    reclaim(ctx, &mut tree.root, true, lo, hi)?;
+                    *t = Arc::new(tree);
+                }
+            }
+            Slot::Value(_) => {}
+        }
+    }
+    Ok(true)
 }
 
 /// Post-order writer of modified records.
