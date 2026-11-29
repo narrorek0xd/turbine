@@ -13,6 +13,8 @@ pub(crate) mod btree;
 #[cfg(test)]
 mod btree_mut_tests;
 pub(crate) mod patricia;
+#[cfg(test)]
+mod patricia_mut_tests;
 
 use super::error::Result;
 use super::logfile::LogReader;
@@ -74,6 +76,15 @@ enum Root {
 }
 
 impl<'a> Tree<'a> {
+    /// Read view of a Patricia tree being modified (an O(1) snapshot).
+    pub fn from_patricia(log: &'a LogReader, kind: TreeKind, tree: &patricia::PatriciaMut) -> Self {
+        Self {
+            log,
+            kind,
+            root: Root::Patricia(patricia::PatriciaRoot::of(tree)),
+        }
+    }
+
     /// Read view of a BTree being modified (an O(1) snapshot of its state).
     pub fn from_btree(log: &'a LogReader, kind: TreeKind, tree: &btree::BTreeMut) -> Self {
         Self {

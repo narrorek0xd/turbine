@@ -17,10 +17,11 @@
 //! order a node's own value comes before its children.
 
 use super::RawCursor;
-use crate::xodus::codec::read_varint;
+use crate::xodus::codec::{long_array_width, read_varint, write_unsigned_be, write_varint};
 use crate::xodus::error::{Error, Result};
-use crate::xodus::logfile::LogReader;
+use crate::xodus::logfile::{LogReader, LogWriter};
 use bytes::Bytes;
+use std::sync::Arc;
 
 /// Smallest node type (no key, no value, no children, not root).
 pub(crate) const NODE_BASE_TYPE: u8 = 12;
@@ -35,10 +36,26 @@ const ROOT_WITH_BACK_REF: u8 = 16;
 const V2_CHILDREN_COUNT_BOUND: u64 = 257;
 const BITSET_BYTES: usize = 32;
 
-/// Children table of a node, decoded lazily from the record bytes.
+/// Reference to a child node: still in the log, or modified in memory.
 #[derive(Debug, Clone)]
-enum Children {
+pub(crate) enum PChild {
+    Saved(u64),
+    Mem(Arc<Node>),
+}
+
+fn resolve(log: &LogReader, child: &PChild) -> Result<Node> {
+    match child {
+        PChild::Saved(a) => load_node(log, *a),
+        PChild::Mem(n) => Ok(Node::clone(n)),
+    }
+}
+
+/// Children table of a node: decoded lazily from the record bytes, or an
+/// in-memory list sorted by first byte.
+#[derive(Debug, Clone)]
+pub(crate) enum Children {
     None,
+    Mem(Vec<(u8, PChild)>),
     V1 {
         count: usize,
         width: usize,
@@ -71,9 +88,10 @@ fn be(data: &[u8], off: usize, width: usize) -> u64 {
 }
 
 impl Children {
-    fn len(&self) -> usize {
+    pub fn len(&self) -> usize {
         match self {
             Self::None => 0,
+            Self::Mem(v) => v.len(),
             Self::V1 { count, .. } | Self::Sparse { count, .. } | Self::Bitset { count, .. } => {
                 *count
             }
@@ -81,10 +99,21 @@ impl Children {
         }
     }
 
-    /// `(first byte, address)` of child `i` in ascending byte order.
-    fn get(&self, i: usize) -> (u8, u64) {
+    /// `(first byte, child)` of child `i` in ascending byte order.
+    pub fn get(&self, i: usize) -> (u8, PChild) {
         match self {
-            Self::None => unreachable!("node has no children"),
+            Self::Mem(v) => v[i].clone(),
+            _ => {
+                let (b, a) = self.get_saved(i);
+                (b, PChild::Saved(a))
+            }
+        }
+    }
+
+    /// `(first byte, address)` of child `i` of a parsed node.
+    fn get_saved(&self, i: usize) -> (u8, u64) {
+        match self {
+            Self::None | Self::Mem(_) => unreachable!("not a parsed children table"),
             Self::V1 { width, data, .. } => {
                 let off = i * (width + 1);
                 (data[off], be(data, off + 1, *width))
@@ -126,9 +155,10 @@ impl Children {
     }
 
     /// Index of the first child whose first byte is `>= b` (`len()` if none).
-    fn lower_bound(&self, b: u8) -> usize {
+    pub fn lower_bound(&self, b: u8) -> usize {
         match self {
             Self::None => 0,
+            Self::Mem(v) => v.partition_point(|(x, _)| *x < b),
             Self::Complete { .. } => usize::from(b),
             Self::Bitset { bits, .. } => {
                 let (w, bit) = (usize::from(b) / 64, u32::from(b) % 64);
@@ -140,7 +170,7 @@ impl Children {
                 let (mut lo, mut hi) = (0, self.len());
                 while lo < hi {
                     let mid = (lo + hi) / 2;
-                    if self.get(mid).0 < b {
+                    if self.get_saved(mid).0 < b {
                         lo = mid + 1;
                     } else {
                         hi = mid;
@@ -152,12 +182,13 @@ impl Children {
     }
 }
 
-/// A parsed node.
+/// A node: parsed from the log, or built in memory.
 #[derive(Debug, Clone)]
-struct Node {
-    key: Bytes,
-    value: Option<Bytes>,
-    children: Children,
+pub(crate) struct Node {
+    /// Key suffix after the first byte (the first byte is in the parent).
+    pub key: Bytes,
+    pub value: Option<Bytes>,
+    pub children: Children,
 }
 
 fn read_len_prefixed(data: &Bytes, off: &mut usize) -> Result<Bytes> {
@@ -303,7 +334,7 @@ fn load_root(log: &LogReader, address: u64) -> Result<(u64, Node)> {
     Ok((size, node))
 }
 
-/// Immutable Patricia tree root.
+/// Patricia tree root (committed or being modified).
 #[derive(Debug, Clone)]
 pub(crate) struct PatriciaRoot {
     pub size: u64,
@@ -315,6 +346,14 @@ impl PatriciaRoot {
     pub fn load(log: &LogReader, address: u64) -> Result<Self> {
         let (size, node) = load_root(log, address)?;
         Ok(Self { size, node })
+    }
+
+    /// Read view of a tree being modified (an O(1) snapshot).
+    pub fn of(tree: &PatriciaMut) -> Self {
+        Self {
+            size: tree.size,
+            node: Node::clone(&tree.root),
+        }
     }
 }
 
@@ -361,8 +400,8 @@ impl<'a> PatriciaCursor<'a> {
     fn push_child(&mut self, index: usize) -> Result<u8> {
         let top = self.stack.last_mut().expect("non-empty stack");
         top.child = index;
-        let (b, addr) = top.node.children.get(index);
-        let child = load_node(self.log, addr)?;
+        let (b, child) = top.node.children.get(index);
+        let child = resolve(self.log, &child)?;
         self.push(child, Some(b));
         Ok(b)
     }
@@ -645,6 +684,396 @@ impl RawCursor for PatriciaDupCursor<'_> {
     }
 }
 
+// ---------------------------------------------------------------------------
+// Mutation
+// ---------------------------------------------------------------------------
+
+/// Converts the children of `node` into an in-memory list.
+fn mem_children(node: &mut Node) -> &mut Vec<(u8, PChild)> {
+    if !matches!(node.children, Children::Mem(_)) {
+        let list = (0..node.children.len())
+            .map(|i| node.children.get(i))
+            .collect();
+        node.children = Children::Mem(list);
+    }
+    match &mut node.children {
+        Children::Mem(v) => v,
+        _ => unreachable!(),
+    }
+}
+
+/// Turns a child reference into an in-memory node and returns it.
+fn child_mut<'c>(
+    log: &LogReader,
+    slot: &'c mut PChild,
+    expired: &mut Vec<u64>,
+) -> Result<&'c mut Node> {
+    if let PChild::Saved(a) = slot {
+        let node = load_node(log, *a)?;
+        expired.push(*a);
+        *slot = PChild::Mem(Arc::new(node));
+    }
+    match slot {
+        PChild::Mem(n) => Ok(Arc::make_mut(n)),
+        PChild::Saved(_) => unreachable!(),
+    }
+}
+
+fn common_prefix(a: &[u8], b: &[u8]) -> usize {
+    a.iter().zip(b).take_while(|(x, y)| x == y).count()
+}
+
+fn put_node(
+    log: &LogReader,
+    node: &mut Node,
+    rest: &[u8],
+    value: &[u8],
+    expired: &mut Vec<u64>,
+) -> Result<bool> {
+    let m = common_prefix(&node.key, rest);
+    if m < node.key.len() {
+        // Split: a new node with the common prefix gets the old one as child.
+        let old_key = node.key.clone();
+        let mut lower = std::mem::replace(
+            node,
+            Node {
+                key: old_key.slice(..m),
+                value: None,
+                children: Children::None,
+            },
+        );
+        lower.key = old_key.slice(m + 1..);
+        node.children = Children::Mem(vec![(old_key[m], PChild::Mem(Arc::new(lower)))]);
+    }
+    let rest = &rest[m..];
+    if rest.is_empty() {
+        let added = node.value.is_none();
+        node.value = Some(Bytes::copy_from_slice(value));
+        return Ok(added);
+    }
+    let b = rest[0];
+    let list = mem_children(node);
+    match list.binary_search_by_key(&b, |(x, _)| *x) {
+        Ok(i) => {
+            let child = child_mut(log, &mut list[i].1, expired)?;
+            put_node(log, child, &rest[1..], value, expired)
+        }
+        Err(i) => {
+            let leaf = Node {
+                key: Bytes::copy_from_slice(&rest[1..]),
+                value: Some(Bytes::copy_from_slice(value)),
+                children: Children::None,
+            };
+            list.insert(i, (b, PChild::Mem(Arc::new(leaf))));
+            Ok(true)
+        }
+    }
+}
+
+fn delete_node(
+    log: &LogReader,
+    node: &mut Node,
+    rest: &[u8],
+    expired: &mut Vec<u64>,
+) -> Result<bool> {
+    let Some(rest) = rest.strip_prefix(node.key.as_ref()) else {
+        return Ok(false);
+    };
+    if rest.is_empty() {
+        return Ok(node.value.take().is_some());
+    }
+    let b = rest[0];
+    let list = mem_children(node);
+    let Ok(i) = list.binary_search_by_key(&b, |(x, _)| *x) else {
+        return Ok(false);
+    };
+    let child = child_mut(log, &mut list[i].1, expired)?;
+    if !delete_node(log, child, &rest[1..], expired)? {
+        return Ok(false);
+    }
+    if child.value.is_none() {
+        match child.children.len() {
+            0 => {
+                list.remove(i);
+            }
+            1 => {
+                // A node without value and a single child merges with it.
+                let (b2, grand) = child.children.get(0);
+                if let PChild::Saved(a) = grand {
+                    expired.push(a);
+                }
+                let g = resolve(log, &grand)?;
+                let mut key = Vec::with_capacity(child.key.len() + 1 + g.key.len());
+                key.extend_from_slice(&child.key);
+                key.push(b2);
+                key.extend_from_slice(&g.key);
+                *child = Node {
+                    key: key.into(),
+                    value: g.value,
+                    children: g.children,
+                };
+            }
+            _ => {}
+        }
+    }
+    Ok(true)
+}
+
+/// A Patricia tree being modified in a write transaction.
+#[derive(Debug, Clone)]
+pub(crate) struct PatriciaMut {
+    pub root: Arc<Node>,
+    pub size: u64,
+    /// Root record of the committed tree this one started from.
+    pub origin: Option<u64>,
+    modified: bool,
+    /// Records made unreachable by the modifications.
+    pub expired: Vec<u64>,
+}
+
+impl PatriciaMut {
+    /// Empty tree.
+    pub fn empty() -> Self {
+        Self {
+            root: Arc::new(Node {
+                key: Bytes::new(),
+                value: None,
+                children: Children::None,
+            }),
+            size: 0,
+            origin: None,
+            modified: true,
+            expired: Vec::new(),
+        }
+    }
+
+    /// Copy-on-write view of the committed tree with root record `address`.
+    pub fn from_root(log: &LogReader, address: u64) -> Result<Self> {
+        let (size, node) = load_root(log, address)?;
+        Ok(Self {
+            root: Arc::new(node),
+            size,
+            origin: Some(address),
+            modified: false,
+            expired: Vec::new(),
+        })
+    }
+
+    fn get(&self, log: &LogReader, key: &[u8]) -> Result<Option<Vec<u8>>> {
+        let mut c = PatriciaCursor::new(log, &PatriciaRoot::of(self));
+        if c.seek_range(key)? && c.key() == key {
+            return Ok(Some(c.value().to_vec()));
+        }
+        Ok(None)
+    }
+
+    /// Puts `key` → `value`, replacing a previous value. Returns `true` if
+    /// the tree changed.
+    pub fn put(&mut self, log: &LogReader, key: &[u8], value: &[u8]) -> Result<bool> {
+        if self.get(log, key)?.as_deref() == Some(value) {
+            return Ok(false);
+        }
+        let root = Arc::make_mut(&mut self.root);
+        if put_node(log, root, key, value, &mut self.expired)? {
+            self.size += 1;
+        }
+        self.modified = true;
+        Ok(true)
+    }
+
+    /// Deletes `key`. Returns `true` if it existed.
+    pub fn delete(&mut self, log: &LogReader, key: &[u8]) -> Result<bool> {
+        if self.get(log, key)?.is_none() {
+            return Ok(false);
+        }
+        let root = Arc::make_mut(&mut self.root);
+        let removed = delete_node(log, root, key, &mut self.expired)?;
+        debug_assert!(removed);
+        self.size -= 1;
+        self.modified = true;
+        Ok(true)
+    }
+
+    /// Duplicates: adds the pair as `escape(key) 00 escape(value)` →
+    /// `varint(key.len())`. Returns `true` if it was new.
+    pub fn put_dup(&mut self, log: &LogReader, key: &[u8], value: &[u8]) -> Result<bool> {
+        let mut composite = Vec::with_capacity(key.len() + value.len() + 4);
+        escape(key, &mut composite);
+        composite.push(0);
+        escape(value, &mut composite);
+        let mut len = Vec::with_capacity(5);
+        write_varint(&mut len, key.len() as u64);
+        if self.get(log, &composite)?.is_some() {
+            return Ok(false);
+        }
+        self.put(log, &composite, &len)
+    }
+
+    /// Duplicates: deletes one pair, or all pairs of `key`. Returns the
+    /// number of pairs removed.
+    pub fn delete_dup(&mut self, log: &LogReader, key: &[u8], value: Option<&[u8]>) -> Result<u64> {
+        let mut prefix = Vec::with_capacity(key.len() + 4);
+        escape(key, &mut prefix);
+        prefix.push(0);
+        if let Some(v) = value {
+            escape(v, &mut prefix);
+            return Ok(u64::from(self.delete(log, &prefix)?));
+        }
+        let mut victims = Vec::new();
+        let mut c = PatriciaCursor::new(log, &PatriciaRoot::of(self));
+        let mut ok = c.seek_range(&prefix)?;
+        while ok && c.key().starts_with(&prefix) {
+            victims.push(c.key().to_vec());
+            ok = c.step(true)?;
+        }
+        for k in &victims {
+            self.delete(log, k)?;
+        }
+        Ok(victims.len() as u64)
+    }
+
+    /// `true` if nothing was modified since [`from_root`](Self::from_root).
+    pub fn is_unmodified(&self) -> bool {
+        !self.modified && self.origin.is_some()
+    }
+
+    /// Writes all modified nodes (children before parents, v1 children) and
+    /// the root; returns the root address (Java: `PatriciaTreeMutable.save`).
+    pub fn save(&mut self, log: &LogReader, w: &mut LogWriter, structure_id: u32) -> Result<u64> {
+        if let (true, Some(a)) = (self.is_unmodified(), self.origin) {
+            return Ok(a);
+        }
+        if let Some(a) = self.origin {
+            self.expired.push(a);
+        }
+        let mut s = PatriciaSaver {
+            log,
+            w,
+            structure_id,
+            start: None,
+        };
+        let (body, bits) = s.body(&self.root)?;
+        let kind = NODE_BASE_TYPE + bits + ROOT;
+        let mut prelim = Vec::with_capacity(9);
+        write_varint(&mut prelim, self.size);
+        let concat = |parts: &[&[u8]]| parts.concat();
+        let Some(start) = s.start else {
+            // Root only: no back-reference.
+            return s
+                .w
+                .write(log, kind, structure_id, &concat(&[&prelim, &body]));
+        };
+        let single_file = s.w.is_last_file_address(start);
+        if single_file
+            && let Some(a) =
+                s.w.try_write(log, kind, structure_id, &concat(&[&prelim, &body]))?
+        {
+            return Ok(a);
+        }
+        let kind = kind + ROOT_WITH_BACK_REF;
+        let with_offset = |w: &LogWriter| {
+            let mut off = Vec::with_capacity(9);
+            write_varint(&mut off, w.high() - start);
+            concat(&[&prelim, &off, &body])
+        };
+        let data = with_offset(s.w);
+        let first = if single_file {
+            s.w.write_continuously(log, kind, structure_id, &data)?
+        } else {
+            s.w.try_write(log, kind, structure_id, &data)?
+        };
+        if let Some(a) = first {
+            return Ok(a);
+        }
+        let too_large = || Error::InvalidArgument("Patricia root record too large".into());
+        if single_file {
+            return Err(too_large());
+        }
+        let data = with_offset(s.w);
+        s.w.write_continuously(log, kind, structure_id, &data)?
+            .ok_or_else(too_large)
+    }
+}
+
+struct PatriciaSaver<'a, 'w> {
+    log: &'a LogReader,
+    w: &'w mut LogWriter,
+    structure_id: u32,
+    /// Address of the first non-root node written.
+    start: Option<u64>,
+}
+
+impl PatriciaSaver<'_, '_> {
+    fn node(&mut self, child: &PChild) -> Result<u64> {
+        let PChild::Mem(n) = child else {
+            let PChild::Saved(a) = child else {
+                unreachable!()
+            };
+            return Ok(*a);
+        };
+        let (body, bits) = self.body(n)?;
+        let a = self
+            .w
+            .write(self.log, NODE_BASE_TYPE + bits, self.structure_id, &body)?;
+        self.start.get_or_insert(a);
+        Ok(a)
+    }
+
+    /// Saves the children of `node` and encodes it: `(body, type bits)`.
+    fn body(&mut self, node: &Node) -> Result<(Vec<u8>, u8)> {
+        let mut children = Vec::with_capacity(node.children.len());
+        for i in 0..node.children.len() {
+            let (b, c) = node.children.get(i);
+            children.push((b, self.node(&c)?));
+        }
+        let mut bits = 0;
+        let mut out = Vec::new();
+        if !node.key.is_empty() {
+            bits |= HAS_KEY;
+            write_varint(&mut out, node.key.len() as u64);
+            out.extend_from_slice(&node.key);
+        }
+        if let Some(v) = &node.value {
+            bits |= HAS_VALUE;
+            write_varint(&mut out, v.len() as u64);
+            out.extend_from_slice(v);
+        }
+        if !children.is_empty() {
+            bits |= HAS_CHILDREN;
+            let addrs: Vec<u64> = children.iter().map(|c| c.1).collect();
+            let width = long_array_width(&addrs);
+            write_varint(&mut out, ((children.len() as u64) << 3) + width as u64 - 1);
+            for (b, a) in children {
+                out.push(b);
+                write_unsigned_be(&mut out, a, width);
+            }
+        }
+        Ok((out, bits))
+    }
+}
+
+/// Checks Patricia invariants below the root (tests only): every non-root
+/// node without a value has at least two children.
+#[cfg(test)]
+pub(crate) fn check_invariants(log: &LogReader, tree: &PatriciaMut) -> Result<()> {
+    let mut todo: Vec<Node> = (0..tree.root.children.len())
+        .map(|i| resolve(log, &tree.root.children.get(i).1))
+        .collect::<Result<_>>()?;
+    while let Some(n) = todo.pop() {
+        if n.value.is_none() && n.children.len() < 2 {
+            return Err(Error::Corrupted(format!(
+                "node {:?} without value has {} children",
+                n.key,
+                n.children.len()
+            )));
+        }
+        for i in 0..n.children.len() {
+            todo.push(resolve(log, &n.children.get(i).1)?);
+        }
+    }
+    Ok(())
+}
+
 /// Counts nodes per children layout in the tree rooted at `root` (tests only).
 #[cfg(test)]
 pub(crate) fn layout_stats(
@@ -655,7 +1084,7 @@ pub(crate) fn layout_stats(
     let mut todo = vec![load_root(log, root)?.1];
     while let Some(node) = todo.pop() {
         let name = match &node.children {
-            Children::None => continue,
+            Children::None | Children::Mem(_) => continue,
             Children::V1 { .. } => "v1",
             Children::Sparse { .. } => "sparse",
             Children::Bitset { .. } => "bitset",
@@ -663,7 +1092,7 @@ pub(crate) fn layout_stats(
         };
         *stats.entry(name).or_insert(0) += 1;
         for i in 0..node.children.len() {
-            todo.push(load_node(log, node.children.get(i).1)?);
+            todo.push(resolve(log, &node.children.get(i).1)?);
         }
     }
     Ok(stats)
