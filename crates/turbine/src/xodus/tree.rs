@@ -10,6 +10,8 @@
 #![allow(dead_code)]
 
 pub(crate) mod btree;
+#[cfg(test)]
+mod btree_mut_tests;
 pub(crate) mod patricia;
 
 use super::error::Result;
@@ -67,11 +69,23 @@ pub(crate) struct Tree<'a> {
 #[derive(Debug, Clone)]
 enum Root {
     Empty,
-    BTree { size: u64, page: btree::Page },
+    BTree { size: u64, root: btree::Child },
     Patricia(patricia::PatriciaRoot),
 }
 
 impl<'a> Tree<'a> {
+    /// Read view of a BTree being modified (an O(1) snapshot of its state).
+    pub fn from_btree(log: &'a LogReader, kind: TreeKind, tree: &btree::BTreeMut) -> Self {
+        Self {
+            log,
+            kind,
+            root: Root::BTree {
+                size: tree.size,
+                root: tree.root.clone(),
+            },
+        }
+    }
+
     /// Opens the tree whose root record is at `root_address` (`None` = empty tree).
     pub fn open(log: &'a LogReader, kind: TreeKind, root_address: Option<u64>) -> Result<Self> {
         let root = match root_address {
@@ -81,7 +95,10 @@ impl<'a> Tree<'a> {
             }
             Some(addr) => {
                 let (size, page) = btree::load_root(log, addr)?;
-                Root::BTree { size, page }
+                Root::BTree {
+                    size,
+                    root: btree::Child::Imm(page),
+                }
             }
         };
         Ok(Self { log, kind, root })
@@ -105,9 +122,7 @@ impl<'a> Tree<'a> {
     pub fn cursor(&self) -> TreeCursor<'a> {
         let inner = match &self.root {
             Root::Empty => Inner::Empty,
-            Root::BTree { page, .. } => {
-                Inner::BTree(btree::BTreeCursor::new(self.log, page.clone()))
-            }
+            Root::BTree { root, .. } => Inner::BTree(btree::BTreeCursor::new(self.log, root)),
             Root::Patricia(r) if self.kind.duplicates => {
                 Inner::PatriciaDup(patricia::PatriciaDupCursor::new(self.log, r))
             }
