@@ -24,17 +24,23 @@ mod metadata;
 mod mmap;
 #[cfg(test)]
 mod tests;
+mod writer;
 
 pub(crate) use metadata::StartupMetadata;
+#[allow(unused_imports)] // used by write transactions later in M5
+pub(crate) use writer::LogWriter;
 
 use super::codec::read_varint;
 use super::config::EnvConfig;
 use super::error::{Error, Result};
+use arc_swap::ArcSwap;
 use bytes::{Bytes, BytesMut};
 use memmap2::Mmap;
 use std::collections::BTreeMap;
 use std::fs::File;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 /// xxHash64 seed of page footers, hash-code loggables and startup metadata
 /// (`BufferedDataWriter.XX_HASH_SEED`).
@@ -182,11 +188,30 @@ impl Loggable {
 
 /// An open `.xd` file.
 #[derive(Debug)]
-struct LogFile {
+pub(crate) struct LogFile {
     file: File,
-    len: u64,
+    /// Bytes on disk (grows for the file being written).
+    len: AtomicU64,
     /// Present for immutable (non-last) files.
     map: Option<Mmap>,
+}
+
+impl LogFile {
+    /// Opens `path` for reading; maps it if it is immutable.
+    fn open(path: &Path, immutable: bool) -> Result<Self> {
+        let file = File::open(path)?;
+        let len = file.metadata()?.len();
+        let map = if immutable && len > 0 {
+            Some(mmap::map_immutable(&file)?)
+        } else {
+            None
+        };
+        Ok(Self {
+            file,
+            len: AtomicU64::new(len),
+            map,
+        })
+    }
 }
 
 impl LogFile {
@@ -225,13 +250,20 @@ fn read_exact_at(file: &File, mut buf: &mut [u8], mut offset: u64) -> Result<()>
 
 /// Read side of the log: file set, page cache with hash verification and
 /// record parsing.
+///
+/// All state that the writer changes is published without locks: the file
+/// map and the partially written tail page through `ArcSwap`, the high
+/// address through an atomic. A snapshot only reads addresses below its own
+/// `DatabaseRoot`, which were published before the snapshot was.
 pub(crate) struct LogReader {
     dir: PathBuf,
     geometry: Geometry,
-    files: BTreeMap<u64, LogFile>,
+    files: ArcSwap<BTreeMap<u64, Arc<LogFile>>>,
     metadata: Option<StartupMetadata>,
-    /// End of the verified data: last file's start + its valid length.
-    high_address: u64,
+    /// End of the readable data.
+    high_address: AtomicU64,
+    /// Record bytes of the partially written last page, if any.
+    tail: ArcSwap<Option<(u64, Bytes)>>,
     /// Verified page contents (footer stripped), keyed by page address.
     cache: quick_cache::sync::Cache<u64, Bytes>,
 }
@@ -241,8 +273,8 @@ impl std::fmt::Debug for LogReader {
         f.debug_struct("LogReader")
             .field("dir", &self.dir)
             .field("geometry", &self.geometry)
-            .field("files", &self.files.keys().collect::<Vec<_>>())
-            .field("high_address", &self.high_address)
+            .field("files", &self.files.load().keys().collect::<Vec<_>>())
+            .field("high_address", &self.high_address())
             .finish_non_exhaustive()
     }
 }
@@ -295,9 +327,9 @@ impl LogReader {
                     geometry.file_size
                 )));
             }
-            let file = File::open(dir.join(log_file_name(addr)))?;
-            let len = file.metadata()?.len();
             let is_last = Some(addr) == last;
+            let file = LogFile::open(&dir.join(log_file_name(addr)), !is_last)?;
+            let len = file.len.load(Ordering::Relaxed);
             if (!is_last && len != geometry.file_size) || len > geometry.file_size {
                 return Err(Error::Corrupted(format!(
                     "log file {} has length {len}, expected {}",
@@ -305,21 +337,17 @@ impl LogReader {
                     geometry.file_size
                 )));
             }
-            let map = if !is_last && len > 0 {
-                Some(mmap::map_immutable(&file)?)
-            } else {
-                None
-            };
-            files.insert(addr, LogFile { file, len, map });
+            files.insert(addr, Arc::new(file));
         }
 
         let pages = (config.log_cache_bytes / geometry.page_size).max(16) as usize;
-        let mut reader = Self {
+        let reader = Self {
             dir: dir.to_path_buf(),
             geometry,
-            files,
+            files: ArcSwap::from_pointee(files),
             metadata,
-            high_address: 0,
+            high_address: AtomicU64::new(0),
+            tail: ArcSwap::from_pointee(None),
             cache: quick_cache::sync::Cache::new(pages),
         };
         reader.init_high_address()?;
@@ -327,16 +355,18 @@ impl LogReader {
     }
 
     /// Computes the high address, validating a partially written last page.
-    fn init_high_address(&mut self) -> Result<()> {
-        let Some((&addr, last)) = self.files.iter().next_back() else {
+    fn init_high_address(&self) -> Result<()> {
+        let files = self.files.load();
+        let Some((&addr, last)) = files.iter().next_back() else {
             return Ok(());
         };
-        let tail = last.len % self.geometry.page_size;
+        let len = last.len.load(Ordering::Relaxed);
+        let tail = len % self.geometry.page_size;
         if tail == 0 {
-            self.high_address = addr + last.len;
+            self.high_address.store(addr + len, Ordering::Release);
             return Ok(());
         }
-        let page_addr = addr + last.len - tail;
+        let page_addr = addr + len - tail;
         let mut buf = vec![0u8; tail as usize];
         last.read_exact_at(&mut buf, page_addr - addr)?;
         let valid = valid_partial_page_len(&buf, self.geometry.chunk());
@@ -347,10 +377,12 @@ impl LogReader {
                 log_file_name(addr)
             );
         }
-        self.high_address = page_addr + valid;
+        self.high_address
+            .store(page_addr + valid, Ordering::Release);
         if valid > 0 {
             buf.truncate(valid as usize);
-            self.cache.insert(page_addr, Bytes::from(buf));
+            self.tail
+                .store(Arc::new(Some((page_addr, Bytes::from(buf)))));
         }
         Ok(())
     }
@@ -372,34 +404,103 @@ impl LogReader {
 
     /// End of the valid data (`Log.highReadAddress`).
     pub fn high_address(&self) -> u64 {
-        self.high_address
+        self.high_address.load(Ordering::Acquire)
     }
 
     /// `(start address, length)` of every log file, ascending.
-    pub fn files(&self) -> impl Iterator<Item = (u64, u64)> + '_ {
-        self.files.iter().map(|(&a, f)| (a, f.len))
+    pub fn files(&self) -> Vec<(u64, u64)> {
+        self.files
+            .load()
+            .iter()
+            .map(|(&a, f)| (a, f.len.load(Ordering::Relaxed)))
+            .collect()
     }
 
     /// Address of the first record (start of the oldest file).
     pub fn low_address(&self) -> u64 {
-        self.files.keys().next().copied().unwrap_or(0)
+        self.files.load().keys().next().copied().unwrap_or(0)
+    }
+
+    /// Valid record bytes of the partially written last page, if any.
+    pub fn tail_page(&self) -> Option<(u64, Bytes)> {
+        (**self.tail.load()).clone()
+    }
+
+    // --- publication by the writer -----------------------------------------
+
+    /// Registers a newly created file, or re-registers a closed (now
+    /// immutable) one so that it gets memory-mapped.
+    pub(crate) fn publish_file(&self, address: u64, immutable: bool) -> Result<()> {
+        let file = Arc::new(LogFile::open(
+            &self.dir.join(log_file_name(address)),
+            immutable,
+        )?);
+        self.files.rcu(|m| {
+            let mut m = BTreeMap::clone(m);
+            m.insert(address, file.clone());
+            m
+        });
+        Ok(())
+    }
+
+    /// Records the on-disk length of the file being written.
+    pub(crate) fn publish_file_len(&self, address: u64, len: u64) {
+        if let Some(f) = self.files.load().get(&address) {
+            f.len.store(len, Ordering::Release);
+        }
+    }
+
+    /// Caches a completed page (record bytes only).
+    pub(crate) fn publish_page(&self, page_address: u64, bytes: Bytes) {
+        self.cache.insert(page_address, bytes);
+    }
+
+    /// Publishes the partially written last page and the new high address.
+    pub(crate) fn publish_tail(&self, tail: Option<(u64, Bytes)>, high_address: u64) {
+        self.tail.store(Arc::new(tail));
+        self.high_address.store(high_address, Ordering::Release);
+    }
+
+    /// Forgets everything at or after `address` (recovery truncation):
+    /// files starting at or after it and cached pages from its page on.
+    pub(crate) fn forget_from(&self, address: u64) {
+        let g = self.geometry;
+        let old_high = self.high_address();
+        self.files.rcu(|m| {
+            let mut m = BTreeMap::clone(m);
+            m.retain(|&a, _| a < address);
+            m
+        });
+        let mut page = g.page_of(address);
+        while page < old_high {
+            self.cache.remove(&page);
+            page += g.page_size;
+        }
+        self.tail.store(Arc::new(None));
+        self.high_address.store(address, Ordering::Release);
     }
 
     /// Record bytes of the page at `page_address` (footer removed), after
     /// verifying its hash. Shorter than a chunk only for the partial last page.
     pub fn page(&self, page_address: u64) -> Result<Bytes> {
         debug_assert_eq!(page_address % self.geometry.page_size, 0);
+        if let Some((addr, bytes)) = &**self.tail.load()
+            && *addr == page_address
+        {
+            return Ok(bytes.clone());
+        }
         if let Some(p) = self.cache.get(&page_address) {
             return Ok(p);
         }
-        if page_address >= self.high_address {
+        let high = self.high_address();
+        if page_address >= high {
             return Err(Error::Corrupted(format!(
-                "page {page_address} is beyond the end of the log ({})",
-                self.high_address
+                "page {page_address} is beyond the end of the log ({high})"
             )));
         }
         let file_addr = self.geometry.file_of(page_address);
-        let file = self.files.get(&file_addr).ok_or_else(|| {
+        let files = self.files.load();
+        let file = files.get(&file_addr).ok_or_else(|| {
             Error::NotFound(format!(
                 "log file {} for address {page_address}",
                 log_file_name(file_addr)
@@ -426,10 +527,10 @@ impl LogReader {
     pub fn read(&self, address: u64) -> Result<Loggable> {
         let g = self.geometry;
         let address = g.normalize(address);
-        if address >= self.high_address {
+        let high = self.high_address();
+        if address >= high {
             return Err(Error::Corrupted(format!(
-                "no record at {address}: end of log is {}",
-                self.high_address
+                "no record at {address}: end of log is {high}"
             )));
         }
         let mut cur = Cursor::new(self, address)?;
@@ -620,13 +721,14 @@ impl Iterator for LoggableIter<'_> {
     type Item = Result<Loggable>;
 
     fn next(&mut self) -> Option<Self::Item> {
-        if self.failed || self.next >= self.reader.high_address {
+        if self.failed || self.next >= self.reader.high_address() {
             return None;
         }
         // Skip gaps left by deleted (GC'ed) files.
         let g = self.reader.geometry;
-        if !self.reader.files.contains_key(&g.file_of(self.next)) {
-            match self.reader.files.range(self.next..).next() {
+        let files = self.reader.files.load();
+        if !files.contains_key(&g.file_of(self.next)) {
+            match files.range(self.next..).next() {
                 Some((&a, _)) => self.next = a,
                 None => return None,
             }

@@ -18,6 +18,17 @@ pub struct EnvConfig {
     /// a share of the heap (`log.cache.memoryPercentage`); a fixed budget
     /// suits drones better.
     pub log_cache_bytes: u64,
+    /// `fsync` at every commit (Java: `log.durableWrite`, default `false`).
+    /// Without it a commit reaches the OS on return and the disk at the
+    /// next periodic sync; after a crash the environment reopens at a
+    /// consistent earlier commit.
+    pub durable_write: bool,
+    /// Longest interval between syncs in milliseconds when `durable_write`
+    /// is off (Java: `log.syncPeriod`).
+    pub sync_period_ms: u64,
+    /// Make completed `.xd` files read-only on disk (Java:
+    /// `log.fullFileReadonly`).
+    pub full_file_readonly: bool,
     /// Max entries in a BTree page (Java: `tree.maxPageSize`).
     pub tree_max_page_size: u32,
     /// Max entries in a duplicates sub-tree page (Java: `tree.dupMaxPageSize`).
@@ -38,6 +49,9 @@ impl Default for EnvConfig {
             page_size: 64 * 1024,
             read_only: false,
             log_cache_bytes: 16 * 1024 * 1024,
+            durable_write: false,
+            sync_period_ms: 10_000,
+            full_file_readonly: true,
             tree_max_page_size: 128,
             tree_dup_max_page_size: 8,
             gc_enabled: true,
