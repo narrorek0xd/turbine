@@ -45,7 +45,8 @@ fn rust_dump(scenario: &str) -> String {
         let mut out = String::new();
         for name in names {
             let s = stores.iter().find(|s| s.name == name).unwrap();
-            let tree = meta.open_tree(s).unwrap();
+            let tree =
+                Tree::open(&log, s.kind, meta.root_address(s.structure_id).unwrap()).unwrap();
             writeln!(
                 out,
                 "store {name} duplicates={} prefixing={} count={}",
@@ -216,7 +217,7 @@ macro_rules! cursor_semantics {
             let log = open($scenario);
             with_meta(&log, |meta| {
                 for s in meta.stores().unwrap() {
-                    let tree = meta.open_tree(&s).unwrap();
+                    let tree = Tree::open(&log, s.kind, meta.root_address(s.structure_id).unwrap()).unwrap();
                     check_cursor_semantics(&tree, &s);
                 }
             });

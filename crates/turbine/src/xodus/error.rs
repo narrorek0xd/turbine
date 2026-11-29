@@ -40,7 +40,13 @@ pub enum Error {
     #[error("not found: {0}")]
     NotFound(String),
 
-    /// Invalid argument or API misuse (e.g. write in a read-only transaction).
+    /// Invalid argument or API misuse (e.g. opening a store with a
+    /// configuration that contradicts the stored one).
     #[error("invalid argument: {0}")]
     InvalidArgument(String),
+
+    /// A modification was attempted in a read-only transaction or on a
+    /// read-only environment (Java: `ReadonlyTransactionException`).
+    #[error("read-only: {0}")]
+    ReadOnly(String),
 }

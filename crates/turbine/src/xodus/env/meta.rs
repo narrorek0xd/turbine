@@ -12,12 +12,13 @@
 //! * structure id (`LongBinding` compressed) → varint root address of the
 //!   store's tree.
 
-use crate::xodus::codec::{read_str, read_varint, write_compressed_u64};
+use crate::xodus::codec::{read_str, read_varint, write_compressed_u64, write_string};
 use crate::xodus::error::{Error, Result};
 use crate::xodus::logfile::{DATABASE_ROOT_TYPE, LogReader, Loggable};
 use crate::xodus::tree::{Tree, TreeKind};
 
 /// Structure id of the MetaTree.
+#[allow(dead_code)] // used by the writer (M5)
 pub(crate) const META_TREE_ID: u32 = 1;
 /// Name of the GC utilization profile store, hidden from store listings.
 pub(crate) const UTILIZATION_PROFILE_STORE: &str = "exodus.gc.up";
@@ -101,7 +102,6 @@ pub(crate) fn parse_tree_meta(value: &[u8]) -> Option<(TreeKind, u32)> {
 /// Read view of the MetaTree.
 #[derive(Debug, Clone)]
 pub(crate) struct MetaTree<'a> {
-    log: &'a LogReader,
     tree: Tree<'a>,
 }
 
@@ -113,7 +113,6 @@ impl<'a> MetaTree<'a> {
             prefixing: false,
         };
         Ok(Self {
-            log,
             tree: Tree::open(log, kind, Some(root.meta_root))?,
         })
     }
@@ -146,6 +145,23 @@ impl<'a> MetaTree<'a> {
         Ok(out)
     }
 
+    /// Meta information of the store `name`, if it exists.
+    pub fn store(&self, name: &str) -> Result<Option<StoreMeta>> {
+        let mut key = Vec::with_capacity(name.len() + 1);
+        write_string(&mut key, Some(name));
+        let Some(value) = self.tree.get(&key)? else {
+            return Ok(None);
+        };
+        let (kind, structure_id) = parse_tree_meta(&value).ok_or_else(|| {
+            Error::Corrupted(format!("invalid meta information of store '{name}'"))
+        })?;
+        Ok(Some(StoreMeta {
+            name: name.to_owned(),
+            structure_id,
+            kind,
+        }))
+    }
+
     /// Store names as Java's `getAllStoreNames` lists them (the GC
     /// utilization profile is hidden).
     pub fn user_store_names(&self) -> Result<Vec<String>> {
@@ -165,10 +181,5 @@ impl<'a> MetaTree<'a> {
             None => Ok(None),
             Some(v) => Ok(Some(read_varint(&v)?.0)),
         }
-    }
-
-    /// Opens a store's tree.
-    pub fn open_tree(&self, store: &StoreMeta) -> Result<Tree<'a>> {
-        Tree::open(self.log, store.kind, self.root_address(store.structure_id)?)
     }
 }
