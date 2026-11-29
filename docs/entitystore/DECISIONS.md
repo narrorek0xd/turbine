@@ -134,3 +134,36 @@ Public additions: `StoreTransaction::{find, find_range, find_starting_with, find
 - **Module documentation** of `turbine::entitystore`: overview, a doctested quick start, the two API levels, the architecture by layer, out-of-scope features.
 - **Benchmarks**: `criterion` 0.8 as a dev-dependency (without default features: no plotting, no rayon), bench `entitystore` with `required-features`; the same workloads in Java as `xodus-fixtures bench`. Results and method in `BENCH.md`. Two cursor hot spots found by profiling were fixed (BTree `next_dup` and page-path steps without cloning; Patricia cursor frames share in-memory nodes through `Arc`).
 - **`roaring` removed** from the `entitystore` feature (unused, see M8). The tree without the feature is unchanged.
+
+## M10 — node integration: PROPOSAL (awaiting approval, not implemented)
+
+### What the framework offers today
+
+- A node is built by the framework: `TurbineExecutor::add_node::<N>(name, rate)` later calls `N::new(TurbineContext)` inside the node's own thread (`runtime.rs::run_node`), and `TurbineRuntime::spin_*` take a node built by the caller with `N::new(ctx)`. **The context is the only thing a node receives**; it is created from the node name alone and has no slot for shared resources. There is no global registry, and the framework avoids hidden background threads.
+- Everything is synchronous (one OS thread per node, `loop_item` called in a loop, optional rate), so the blocking entity store API fits without an adapter for async code.
+- A store directory can be opened by **one process** at a time (`xd.lck`, also against Java). Nodes in one process must therefore share one `PersistentEntityStore` (`Send + Sync`) through an `Arc`; nodes in other processes cannot open it.
+
+### Proposal
+
+1. **Shared store through the context, behind the `entitystore` feature** (no change to the API without the feature, rule 3):
+   - `TurbineContextBuilder::entity_store(store: Arc<PersistentEntityStore>)` and `TurbineExecutor::with_entity_store(store: Arc<PersistentEntityStore>)`: the executor passes the store to the context of every node it builds.
+   - `TurbineContext::entity_store() -> Result<Arc<PersistentEntityStore>, TurbineError>`, with a new `ContextError::NoEntityStore` if none was given; a node takes it in `new` and keeps the `Arc`.
+   - One store per executor (a drone has one database); several named stores can be added later without breaking this.
+   - Implementation: a `#[cfg(feature = "entitystore")]` field in `TurbineContextInner` and in the builder / executor, the glue in `src/entitystore/node.rs`.
+2. **GC without a hidden thread**: the store given to the executor is meant to be opened with `gc_background_thread = false`, and a ready-made node `entitystore::node::GcNode` runs `Environment::gc()` from its `loop_item`, scheduled like any node (`add_node::<GcNode>("entitystore_gc", Some(Duration::from_secs(5)))`). Using the background thread instead remains possible; it is documented, not forbidden.
+3. **Lifetime**: the caller opens the store, hands an `Arc` to the executor and, after `spin()` returns, closes it with `Arc::try_unwrap(store).ok().map(PersistentEntityStore::close)`; dropping the last `Arc` closes it too.
+4. **Usage rules (documentation)**: transactions live within one `loop_item` (a write transaction blocks the writers of all other nodes until it ends; read transactions never block); results of queries are cached across nodes automatically.
+5. **Tests and example**:
+   - Integration test `tests/entitystore_node.rs`: two nodes in one `TurbineExecutor` with a shared store; the writer adds entities in each loop, the reader queries them in its loop, and the test checks the reader saw every committed entity and the executor shut down cleanly; plus `GcNode` running against the store, and the `NoEntityStore` error.
+   - Optional example in `turbine_example_app` behind a new feature `entitystore` of that crate: a `MissionLogNode` that subscribes to `imu_alert` events and records them as `Alert` entities, readable afterwards by Java tools. Without the feature the app is unchanged.
+
+### Not proposed
+
+- Access from other processes (a store-owner node serving queries over iceoryx request/response): iceoryx messages are fixed-size `ZeroCopySend` types, so a query protocol is a separate design; can follow if needed.
+- A generic typed-resource API on the context (`context.resource::<T>()`): cleaner in the long run, but it changes the framework's public API without the feature flag, which rule 3 forbids; it would need your explicit decision.
+
+### Decisions for you
+
+- (a) store-specific, feature-gated API as above (recommended) or a generic resource API in the framework;
+- (b) GC through `GcNode` (recommended) or the background thread by default;
+- (c) whether to add the example to `turbine_example_app`.
