@@ -7,8 +7,8 @@ description = "A ROS 2-inspired robotics and middleware framework powered by Ecl
 [features]
 default = []
 # Native, on-disk compatible implementation of JetBrains Xodus (Environment +
-# PersistentEntityStore). See `docs/xodus/`.
-xodus = [
+# PersistentEntityStore). See `docs/entitystore/`.
+entitystore = [
     "dep:bytes",
     "dep:smallvec",
     "dep:xxhash-rust",
@@ -24,17 +24,15 @@ xodus = [
 ]
 # Rust -> Java compatibility tests that shell out to `tools/xodus-fixtures`
 # (requires a JDK). Off by default so the suite runs without Java.
-xodus-java-compat = ["xodus"]
+entitystore-java-compat = ["entitystore"]
 
 [dependencies]
 iceoryx2 = "0.9.3"
 log = "0.4"
 thiserror = "2.0.20"
-diesel = { version = "2.2", features = ["sqlite", "r2d2"] }
-diesel_migrations = { version = "2.2", features = ["sqlite"] }
 simple_logger = { version = "5.0", features = ["threads"] }
 
-# --- optional, enabled only by the `xodus` feature ---
+# --- optional, enabled only by the `entitystore` feature ---
 bytes = { version = "1.12", optional = true }
 smallvec = { version = "1.15", optional = true, features = ["union", "const_generics"] }
 xxhash-rust = { version = "0.8.21", optional = true, features = ["xxh64"] }

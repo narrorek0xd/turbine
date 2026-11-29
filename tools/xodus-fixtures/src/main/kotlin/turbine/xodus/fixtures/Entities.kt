@@ -27,7 +27,7 @@ private fun openEntityStore(dir: File, readOnly: Boolean = false): PersistentEnt
 }
 
 /**
- * The `entity` scenario. The Rust test `xodus_compat_entity::rust_replay_matches_java`
+ * The `entity` scenario. The Rust test `entitystore_compat_entity::rust_replay_matches_java`
  * replays exactly these steps through the Rust API; keep both in sync.
  */
 fun genEntity(dir: File) {

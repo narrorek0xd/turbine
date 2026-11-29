@@ -3,7 +3,7 @@
 # Usage: tools/xodus-fixtures/gen-fixtures.sh [scenario...]
 set -euo pipefail
 cd "$(dirname "$0")"
-OUT=../../crates/turbine/tests/fixtures/xodus/env
+OUT=../../crates/turbine/tests/fixtures/entitystore/env
 SCENARIOS=("$@")
 if [ ${#SCENARIOS[@]} -eq 0 ]; then
   SCENARIOS=(empty btree-1 btree-127 btree-128 btree-129 btree-10000 btree-dups patricia patricia-v2 patricia-sparse patricia-dups big-records multi-file crash)
@@ -21,7 +21,7 @@ for s in "${SCENARIOS[@]}"; do
 done
 
 # Entity store fixture (M7).
-E=../../crates/turbine/tests/fixtures/xodus/entity
+E=../../crates/turbine/tests/fixtures/entitystore/entity
 "$BIN" gen-entity "$E"
 rm -rf "$E/xd.lck" "$E/blobs/blob-tmp-dir"
 "$BIN" dump-entities "$E" > "$E.entities.txt"

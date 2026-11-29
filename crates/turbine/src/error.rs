@@ -25,18 +25,14 @@ pub enum TurbineError {
     #[error("Event error: {0}")]
     Event(#[from] EventError),
 
-    /// Database or ORM error.
-    #[error("Database error: {0}")]
-    Database(#[from] DatabaseError),
-
     /// Runtime and execution error.
     #[error("Runtime error: {0}")]
     Runtime(#[from] RuntimeError),
 
-    /// Xodus-compatible storage engine error (feature `xodus`).
-    #[cfg(feature = "xodus")]
-    #[error("Xodus error: {0}")]
-    Xodus(#[from] crate::xodus::Error),
+    /// Xodus-compatible storage engine error (feature `entitystore`).
+    #[cfg(feature = "entitystore")]
+    #[error("Entity store error: {0}")]
+    EntityStore(#[from] crate::entitystore::Error),
 
     /// Underlying iceoryx transport error.
     #[error("Iceoryx transport error: {0}")]
@@ -299,67 +295,6 @@ pub enum EventError {
 
     /// Event subsystem shut down.
     #[error("Event subsystem shut down for '{0}'")]
-    Shutdown(String),
-}
-
-/// Errors related to database operations and ORM management.
-#[derive(Debug, Error)]
-pub enum DatabaseError {
-    /// Invalid database name.
-    #[error("Invalid database name '{0}'")]
-    InvalidDatabaseName(String),
-
-    /// Invalid database path or URL.
-    #[error("Invalid database path or URL '{0}'")]
-    InvalidDatabasePath(String),
-
-    /// Creation of database connection pool failed.
-    #[error("Failed to initialize database connection pool for '{database}': {details}")]
-    PoolInitializationFailed {
-        /// Database name.
-        database: String,
-        /// Underlying error description.
-        details: String,
-    },
-
-    /// Acquisition of connection from pool failed.
-    #[error("Failed to acquire connection from pool for database '{database}': {details}")]
-    ConnectionAcquisitionFailed {
-        /// Database name.
-        database: String,
-        /// Underlying error description.
-        details: String,
-    },
-
-    /// Database query or ORM operation failed.
-    #[error("Database query failed for '{database}': {details}")]
-    QueryFailed {
-        /// Database name.
-        database: String,
-        /// Underlying error description.
-        details: String,
-    },
-
-    /// Database transaction failed or was aborted.
-    #[error("Database transaction failed for '{database}': {details}")]
-    TransactionFailed {
-        /// Database name.
-        database: String,
-        /// Underlying error description.
-        details: String,
-    },
-
-    /// Migration execution failed.
-    #[error("Database migration failed for '{database}': {details}")]
-    MigrationFailed {
-        /// Database name.
-        database: String,
-        /// Underlying error description.
-        details: String,
-    },
-
-    /// Database resource has been shut down.
-    #[error("Database '{0}' has been shut down")]
     Shutdown(String),
 }
 

@@ -7,9 +7,9 @@ import java.io.File
 import kotlin.system.exitProcess
 
 /**
- * Fixture generator / verifier for `turbine::xodus`, backed by the real Xodus.
+ * Fixture generator / verifier for `turbine::entitystore`, backed by the real Xodus.
  *
- * Subcommands (see docs/xodus and section 8 of the task spec):
+ * Subcommands (see docs/entitystore and section 8 of the task spec):
  *   gen-vectors <out.json>          encoding test vectors (M1)
  *   gen-env <dir> <scenario>        environments (M2+)
  *   gen-entity <dir>                entity store (M7)
