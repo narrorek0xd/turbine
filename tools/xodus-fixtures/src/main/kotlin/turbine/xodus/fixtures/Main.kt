@@ -23,7 +23,8 @@ fun main(args: Array<String>) {
         when (args[0]) {
             "gen-env" -> genEnv(arg(args, 1), arg(args, 2))
             "dump" -> print(dumpEnv(File(arg(args, 1))))
-            "gen-vectors", "gen-entity", "verify" ->
+            "gen-vectors" -> genVectors(File(arg(args, 1)))
+            "gen-entity", "verify" ->
                 fail("subcommand '${args[0]}' is not implemented yet")
             else -> usage()
         }
