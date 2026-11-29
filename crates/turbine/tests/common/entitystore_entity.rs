@@ -8,8 +8,8 @@ use std::collections::BTreeSet;
 use std::fmt::Write as _;
 use std::path::Path;
 use turbine::entitystore::{
-    Entity, EntityId, EntityStoreConfig, EnvConfig, PersistentEntityStore, Result,
-    StoreTransaction, Value,
+    Entity, EntityId, EntityStoreConfig, EnvConfig, Environment, PersistentEntityStore, Result,
+    StoreConfig, StoreTransaction, Value,
 };
 
 pub const STORE_NAME: &str = "persistentEntityStore";
@@ -57,6 +57,43 @@ fn repr(v: &Value) -> String {
         ),
         other => panic!("unexpected value {other:?}"),
     }
+}
+
+fn hex(b: &[u8]) -> String {
+    if b.len() > 64 {
+        return format!("#{}:{:016x}", b.len(), xxhash_rust::xxh64::xxh64(b, 0));
+    }
+    b.iter().map(|x| format!("{x:02x}")).collect()
+}
+
+/// The raw `dump` format of the fixtures tool (every store, every entry).
+pub fn raw_dump(dir: &Path) -> String {
+    let mut cfg = turbine::entitystore::EnvConfig::default();
+    cfg.read_only = true;
+    let env = Environment::open(dir, cfg).unwrap();
+    env.compute_in_read_only_transaction(|txn| {
+        let mut names = env.all_store_names(txn)?;
+        names.sort();
+        let mut out = String::new();
+        for name in names {
+            let s = env.open_store(&name, StoreConfig::UseExisting, txn)?;
+            let c = s.config();
+            writeln!(
+                out,
+                "store {name} duplicates={} prefixing={} count={}",
+                c.duplicates(),
+                c.prefixing(),
+                s.count(txn)?
+            )
+            .unwrap();
+            let mut cur = s.open_cursor(txn)?;
+            while cur.next()? {
+                writeln!(out, "  {} {}", hex(cur.key()), hex(cur.value())).unwrap();
+            }
+        }
+        Ok(out)
+    })
+    .unwrap()
 }
 
 pub fn dump_txn(txn: &StoreTransaction<'_>) -> Result<String> {

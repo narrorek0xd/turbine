@@ -170,11 +170,39 @@ impl Value {
         }
     }
 
-    fn lower_cased(&self) -> Value {
+    pub(crate) fn lower_cased(&self) -> Value {
         match self {
             Value::String(s) => Value::String(java_lower_case(s)),
             v => v.clone(),
         }
+    }
+
+    /// Key of a scalar in a value index (lower-cased strings, no type byte).
+    pub(crate) fn index_key(&self) -> Result<Vec<u8>> {
+        if matches!(self, Value::Set(_)) {
+            return Err(Error::InvalidArgument(
+                "a set cannot be used as a query value".into(),
+            ));
+        }
+        let mut out = Vec::new();
+        self.lower_cased().write_data(&mut out)?;
+        Ok(out)
+    }
+
+    /// Decodes a value index key written for scalar type `t`.
+    pub(crate) fn from_index_key(t: u8, key: &[u8]) -> Result<Value> {
+        Ok(read_scalar(t, key)?.0)
+    }
+
+    /// Java `compareTo` of two scalars of the same type (strings by UTF-16
+    /// code units, case-sensitive); `None` for different types or sets.
+    pub(crate) fn java_compare_to(&self, other: &Value) -> Option<Ordering> {
+        Some(match (self, other) {
+            (Value::String(x), Value::String(y)) => x.encode_utf16().cmp(y.encode_utf16()),
+            (Value::Set(_), _) | (_, Value::Set(_)) => return None,
+            (a, b) if a.type_id() == b.type_id() => java_compare(a, b),
+            _ => return None,
+        })
     }
 }
 

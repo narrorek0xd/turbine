@@ -87,6 +87,9 @@ pub struct EntityStoreConfig {
     pub max_in_place_blob_size: u32,
     /// Enable the query result cache.
     pub caching_enabled: bool,
+    /// Capacity of the query result cache in entity ids over all cached
+    /// results (16 bytes each).
+    pub query_cache_capacity: u64,
 }
 
 impl Default for EntityStoreConfig {
@@ -95,6 +98,7 @@ impl Default for EntityStoreConfig {
             env: EnvConfig::default(),
             max_in_place_blob_size: 10_000,
             caching_enabled: true,
+            query_cache_capacity: 1 << 20,
         }
     }
 }

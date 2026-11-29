@@ -215,6 +215,12 @@ impl<'env> Transaction<'env> {
         self.write.is_none()
     }
 
+    /// Address of the snapshot's `DatabaseRoot`; 0 for an environment
+    /// without data.
+    pub(crate) fn snapshot_root(&self) -> u64 {
+        self.snapshot.borrow().root.map_or(0, |r| r.address)
+    }
+
     /// Liveness token of the pinned snapshot (GC file deletion).
     pub(crate) fn snapshot_token(&self) -> Arc<Token> {
         self.snapshot.borrow().token.clone()

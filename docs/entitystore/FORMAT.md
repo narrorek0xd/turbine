@@ -181,3 +181,19 @@ Sequences: `<s>.entity.types.sequence`, `<s>.property.types.sequence`, `<s>.link
 Property types: 0 int (4 B), 1 long (8 B), 2 string (`Str`), 3 double, 4 byte (`^0x80`), 5 bool, 6 short, 7 float (signed float encodings, section 1.4), 8 set (`item type ^ 0x80`, then the items in Java order).
 
 Blob handles: `i64::MAX` empty, `i64::MAX − 1` inline (≤ `maxInPlaceBlobSize` = 10 000 bytes), otherwise a file `blobs/<bytes of the handle in hex from the most significant one, all but the last as directories>.blob`; `blobs/version` = big-endian int 1. String blobs use `UTFUtil.writeUTF`.
+
+## 8. Queries (verified in M8: 90 queries identical with Java, order included)
+
+Queries only read the tables of section 7; the result cache lives in memory. What each query reads, and the order Java (and Rust) returns:
+
+| Query | Reads | Order |
+|---|---|---|
+| all of a type | `entities#<t>` keys | id |
+| `find` (equality) | `value_idx<p>`, one key's duplicates | id |
+| `find` range / starting with | `value_idx<p>` from `min` while `max.compareTo(key) >= 0` | value (index byte order), then id; set items each |
+| with property / blob / links | `#all_idx` of properties / blobs / links, one key | id |
+| an entity's links | `links#<t>`, key `PK(local, link)` | target id |
+| `findLinks` | `links#<t>#reverse`, key `LinkValue(target)` per target | id (union) |
+| sort | `value_idx<p>` forwards / backwards, input as id set | first index entry per entity, then entities without the property |
+
+Lower-casing (index keys and query values) is Java's `String.toLowerCase()`; comparisons that end a range use Java's `compareTo` (strings by UTF-16 units). See SPEC-ERRATA 51–54 for the set operations.

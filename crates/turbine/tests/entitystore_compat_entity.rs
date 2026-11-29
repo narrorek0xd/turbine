@@ -5,12 +5,11 @@
 #[path = "common/entitystore_entity.rs"]
 mod common;
 
-use common::{STORE_NAME, blob_bytes, config, dump_entities, replay_entity_scenario};
+use common::{STORE_NAME, blob_bytes, config, dump_entities, raw_dump, replay_entity_scenario};
 use pretty_assertions::assert_eq;
 use std::collections::BTreeSet;
-use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
-use turbine::entitystore::{EntityId, Environment, Error, PersistentEntityStore, StoreConfig};
+use turbine::entitystore::{EntityId, Error, PersistentEntityStore};
 
 fn fixture(name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -20,43 +19,6 @@ fn fixture(name: &str) -> PathBuf {
 
 fn read_fixture_text(name: &str) -> String {
     std::fs::read_to_string(fixture(name)).unwrap()
-}
-
-fn hex(b: &[u8]) -> String {
-    if b.len() > 64 {
-        return format!("#{}:{:016x}", b.len(), xxhash_rust::xxh64::xxh64(b, 0));
-    }
-    b.iter().map(|x| format!("{x:02x}")).collect()
-}
-
-/// The raw `dump` format of the fixtures tool (every store, every entry).
-fn raw_dump(dir: &Path) -> String {
-    let mut cfg = turbine::entitystore::EnvConfig::default();
-    cfg.read_only = true;
-    let env = Environment::open(dir, cfg).unwrap();
-    env.compute_in_read_only_transaction(|txn| {
-        let mut names = env.all_store_names(txn)?;
-        names.sort();
-        let mut out = String::new();
-        for name in names {
-            let s = env.open_store(&name, StoreConfig::UseExisting, txn)?;
-            let c = s.config();
-            writeln!(
-                out,
-                "store {name} duplicates={} prefixing={} count={}",
-                c.duplicates(),
-                c.prefixing(),
-                s.count(txn)?
-            )
-            .unwrap();
-            let mut cur = s.open_cursor(txn)?;
-            while cur.next()? {
-                writeln!(out, "  {} {}", hex(cur.key()), hex(cur.value())).unwrap();
-            }
-        }
-        Ok(out)
-    })
-    .unwrap()
 }
 
 #[test]

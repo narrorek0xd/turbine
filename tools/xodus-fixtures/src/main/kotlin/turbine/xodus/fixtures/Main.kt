@@ -33,6 +33,9 @@ fun main(args: Array<String>) {
             "gen-entity" -> genEntity(File(arg(args, 1)))
             "dump-entities" -> print(onCopy(File(arg(args, 1))) { dumpEntities(it) })
             "verify-entity" -> print(onCopy(File(arg(args, 1))) { dumpEntities(it, readOnly = false) })
+            "gen-query" -> genQuery(File(arg(args, 1)))
+            "run-queries" -> print(onCopy(File(arg(args, 1))) { runQueries(it, File(arg(args, 2))) })
+            "verify-no-refactoring" -> print(onCopy(File(arg(args, 1))) { verifyNoRefactoring(it) })
             else -> usage()
         }
     } catch (e: Exception) {
@@ -51,6 +54,9 @@ private fun usage(): Nothing {
           |  gen-entity <dir>        the entity-store scenario
           |  dump-entities <dir>     canonical entity dump (read-only)
           |  verify-entity <dir>     open a copy read-write (Java init + refactorings), entity dump
+          |  gen-query <dir>         the query scenario (M8)
+          |  run-queries <dir> <queries.txt>   run the query set, print ids in iteration order
+          |  verify-no-refactoring <dir>       open a copy read-write; fail if Java changed anything
           |  dump <dir>
           |  dump-log <dir>
           |  verify <dir>      open a copy read-write (Java's checks run), print the dump

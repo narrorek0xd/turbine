@@ -4,11 +4,14 @@
 //! `FieldIndex`, `PersistentSequence`, `PersistentSequentialDictionary`).
 
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use super::blob::{self, Blob};
+use super::cache::{Dep, Versions};
 use super::handle::{Entity, EntityIterable};
+use super::query::Plan;
 use super::store::{
     BLOB_HANDLES_SEQUENCE, EntityId, PersistentEntityStore, SEQUENCES, all_idx, reverse,
     string_entry, value_idx,
@@ -52,6 +55,11 @@ struct TxState {
     names: HashMap<(Dict, String), i32>,
     ids: HashMap<(Dict, i32), String>,
     blobs: PendingBlobs,
+    /// Data changed by this transaction since its snapshot (cache bypass
+    /// and invalidation at commit).
+    dirty: HashSet<Dep>,
+    /// Version map of the snapshot; `None` disables the cache.
+    versions: Option<Arc<Versions>>,
 }
 
 /// Blob files written or released by the transaction; applied after the
@@ -92,14 +100,14 @@ fn long_entry(v: i64) -> Vec<u8> {
     out
 }
 
-fn int_entry(v: i32) -> Vec<u8> {
+pub(crate) fn int_entry(v: i32) -> Vec<u8> {
     let mut out = Vec::with_capacity(3);
     codec::write_compressed_u32(&mut out, v as u32);
     out
 }
 
 /// `LinkValue`: compressed link id, then the target id.
-fn link_value(link_id: i32, target: EntityId) -> Vec<u8> {
+pub(crate) fn link_value(link_id: i32, target: EntityId) -> Vec<u8> {
     let mut out = int_entry(link_id);
     target.write(&mut out);
     out
@@ -139,11 +147,50 @@ fn parse_blob_entry(entry: &[u8]) -> Result<BlobRef> {
 
 impl<'s> StoreTransaction<'s> {
     pub(crate) fn new(store: &'s PersistentEntityStore, txn: Transaction<'s>) -> Self {
+        let versions = store.query_cache().versions_for(txn.snapshot_root());
         Self {
             store,
             txn,
-            state: RefCell::new(TxState::default()),
+            state: RefCell::new(TxState {
+                versions,
+                ..TxState::default()
+            }),
         }
+    }
+
+    pub(crate) fn env_txn(&self) -> &Transaction<'s> {
+        &self.txn
+    }
+
+    /// Version map for a query reading `deps`, unless the cache cannot be
+    /// used (disabled, snapshot without a map, or data changed here).
+    pub(crate) fn cache_versions(&self, deps: &[Dep]) -> Option<Arc<Versions>> {
+        let st = self.state.borrow();
+        if deps.iter().any(|d| st.dirty.contains(d)) {
+            return None;
+        }
+        st.versions.clone()
+    }
+
+    fn touch(&self, dep: Dep) {
+        self.state.borrow_mut().dirty.insert(dep);
+    }
+
+    /// Environment commit (or flush) with the cache's version handshake.
+    fn commit_env(&self, end: bool) -> Result<()> {
+        let dirty = std::mem::take(&mut self.state.borrow_mut().dirty);
+        if dirty.is_empty() {
+            return if end { Ok(()) } else { self.txn.flush() };
+        }
+        let cache = self.store.query_cache();
+        let old = cache.begin_commit();
+        let result = self.txn.flush();
+        let root = result.as_ref().ok().map(|()| self.txn.snapshot_root());
+        cache.end_commit(&old, &dirty, root);
+        if result.is_ok() {
+            self.state.borrow_mut().versions = cache.versions_for(self.txn.snapshot_root());
+        }
+        result
     }
 
     /// `true` for a read-only transaction.
@@ -159,6 +206,7 @@ impl<'s> StoreTransaction<'s> {
     /// Commits and ends the transaction. Blob files are moved into the vault
     /// after the log commit (as in Java).
     pub fn commit(self) -> Result<()> {
+        self.commit_env(true)?;
         let StoreTransaction { store, txn, state } = self;
         txn.commit()?;
         Self::apply_blobs(store, &mut state.borrow_mut().blobs);
@@ -171,7 +219,7 @@ impl<'s> StoreTransaction<'s> {
     /// Commits the changes made so far and keeps the transaction open
     /// (Java: `StoreTransaction.flush`).
     pub fn flush(&self) -> Result<()> {
-        self.txn.flush()?;
+        self.commit_env(false)?;
         Self::apply_blobs(self.store, &mut self.state.borrow_mut().blobs);
         Ok(())
     }
@@ -333,6 +381,7 @@ impl<'s> StoreTransaction<'s> {
             StoreConfig::WithoutDuplicatesWithPrefixing,
         )?
         .put(&self.txn, &long_entry(local_id), &int_entry(0))?;
+        self.touch(Dep::Entities(type_id));
         Ok(Entity::new(self, EntityId::new(type_id, local_id)))
     }
 
@@ -382,27 +431,19 @@ impl<'s> StoreTransaction<'s> {
         self.dict_name(Dict::EntityTypes, type_id)
     }
 
-    /// All entities of a type, by local id.
+    /// All entities of a type, by local id (Java: `getAll`).
     pub fn all(&self, entity_type: &str) -> Result<EntityIterable<'_, 's>> {
-        let mut ids = Vec::new();
-        if let Some(type_id) = self.entity_type_id(entity_type)? {
-            let table = self.store.names.entities(type_id);
-            if let Some(t) =
-                self.table(&table, StoreConfig::WithoutDuplicatesWithPrefixing, false)?
-            {
-                let mut c = t.open_cursor(&self.txn)?;
-                while c.next()? {
-                    let local = codec::read_compressed_u64(c.key())?.0 as i64;
-                    ids.push(EntityId::new(type_id, local));
-                }
-            }
-        }
-        Ok(EntityIterable::new(self, ids))
+        let plan = match self.entity_type_id(entity_type)? {
+            Some(t) => Plan::all(t),
+            None => Plan::empty(),
+        };
+        Ok(EntityIterable::new(self, plan))
     }
 
     /// Deletes an entity: its properties, blobs and outgoing links. Incoming
     /// links stay, as in Java. Returns `false` if it did not exist.
     pub(crate) fn delete_entity(&self, id: EntityId) -> Result<bool> {
+        self.touch(Dep::Entities(id.type_id));
         self.clear_properties(id)?;
         self.clear_blobs(id)?;
         self.delete_outgoing_links(id)?;
@@ -467,6 +508,7 @@ impl<'s> StoreTransaction<'s> {
             &value_idx(&props_name, prop_id),
             StoreConfig::WithDuplicates,
         )?;
+        self.touch(Dep::Prop(id.type_id, prop_id));
         props.put(&self.txn, &key, &entry)?;
         let local = long_entry(id.local_id);
         match &old {
@@ -501,6 +543,7 @@ impl<'s> StoreTransaction<'s> {
     }
 
     fn delete_property_value(&self, id: EntityId, prop_id: i32, old: &Value) -> Result<()> {
+        self.touch(Dep::Prop(id.type_id, prop_id));
         let props_name = self.store.names.properties(id.type_id);
         let props = self.table_req(&props_name, StoreConfig::WithoutDuplicates)?;
         props.delete(&self.txn, &property_key(id.local_id, prop_id))?;
@@ -568,6 +611,8 @@ impl<'s> StoreTransaction<'s> {
     }
 
     fn links_tables(&self, type_id: i32) -> Result<(Store, Store, Store)> {
+        // Every link change goes through here; the link id is not known yet.
+        self.touch_links(type_id);
         let name = self.store.names.links(type_id);
         let cfg = StoreConfig::WithDuplicatesWithPrefixing;
         Ok((
@@ -575,6 +620,12 @@ impl<'s> StoreTransaction<'s> {
             self.table_req(&reverse(&name), cfg)?,
             self.table_req(&all_idx(&name), cfg)?,
         ))
+    }
+
+    /// Marks all links of `type_id` as changed: queries on any link of the
+    /// type are recomputed after the commit.
+    fn touch_links(&self, type_id: i32) {
+        self.touch(Dep::Links(type_id));
     }
 
     /// `LinksTable.put` without the field index.
@@ -687,7 +738,7 @@ impl<'s> StoreTransaction<'s> {
         Ok(true)
     }
 
-    fn link_targets(&self, from: EntityId, link_id: i32) -> Result<Vec<EntityId>> {
+    pub(crate) fn link_targets(&self, from: EntityId, link_id: i32) -> Result<Vec<EntityId>> {
         let mut out = Vec::new();
         let Some(t) = self.links_table(from.type_id, false)? else {
             return Ok(out);
@@ -714,13 +765,6 @@ impl<'s> StoreTransaction<'s> {
         t.get(&self.txn, &property_key(from.local_id, link_id))?
             .map(|v| read_link_value(&v))
             .transpose()
-    }
-
-    pub(crate) fn links(&self, from: EntityId, name: &str) -> Result<Vec<EntityId>> {
-        match self.dict_id(Dict::Links, name, false)? {
-            Some(link_id) => self.link_targets(from, link_id),
-            None => Ok(Vec::new()),
-        }
     }
 
     pub(crate) fn link_names(&self, id: EntityId) -> Result<Vec<String>> {
@@ -824,6 +868,7 @@ impl<'s> StoreTransaction<'s> {
             )?;
         }
         blobs.put(&self.txn, &key, &entry)?;
+        self.touch(Dep::Blob(id.type_id, blob_id));
         self.table_req(
             &all_idx(&blobs_name),
             StoreConfig::WithDuplicatesWithPrefixing,
@@ -905,6 +950,7 @@ impl<'s> StoreTransaction<'s> {
             return Ok(false);
         };
         blobs.delete(&self.txn, &key)?;
+        self.touch(Dep::Blob(id.type_id, blob_id));
         self.table_req(
             &all_idx(&blobs_name),
             StoreConfig::WithDuplicatesWithPrefixing,

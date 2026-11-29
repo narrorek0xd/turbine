@@ -18,10 +18,14 @@ const val ENTITY_STORE_NAME = "persistentEntityStore"
 /** Deterministic blob content: byte i = (i * 31 + seed) mod 251. */
 fun blobBytes(size: Int, seed: Int): ByteArray = ByteArray(size) { ((it * 31 + seed) % 251).toByte() }
 
-private fun openEntityStore(dir: File, readOnly: Boolean = false): PersistentEntityStoreImpl {
+fun openEntityStore(
+    dir: File,
+    readOnly: Boolean = false,
+    config: PersistentEntityStoreConfig = PersistentEntityStoreConfig(),
+): PersistentEntityStoreImpl {
     // GC off: the fixture stays small and its log deterministic.
     val env = Environments.newInstance(dir, EnvironmentConfig().setGcEnabled(false).setEnvIsReadonly(readOnly))
-    return PersistentEntityStores.newInstance(PersistentEntityStoreConfig(), env, ENTITY_STORE_NAME).also {
+    return PersistentEntityStores.newInstance(config, env, ENTITY_STORE_NAME).also {
         it.setCloseEnvironment(true)
     }
 }
@@ -114,7 +118,7 @@ fun genEntity(dir: File) {
     }
 }
 
-private fun byLocalId(txn: StoreTransaction, type: String, localId: Long): Entity =
+fun byLocalId(txn: StoreTransaction, type: String, localId: Long): Entity =
     txn.getAll(type).first { it.id.localId == localId }
 
 /**

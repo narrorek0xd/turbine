@@ -26,3 +26,11 @@ E=../../crates/turbine/tests/fixtures/entitystore/entity
 rm -rf "$E/xd.lck" "$E/blobs/blob-tmp-dir"
 "$BIN" dump-entities "$E" > "$E.entities.txt"
 "$BIN" dump "$E" > "$E.dump.txt"
+
+# Query fixture (M8): store, entity dump and Java's results of the query set.
+Q=../../crates/turbine/tests/fixtures/entitystore/query
+"$BIN" gen-query "$Q"
+rm -rf "$Q/xd.lck" "$Q/blobs/blob-tmp-dir"
+"$BIN" dump-entities "$Q" > "$Q.entities.txt"
+"$BIN" dump "$Q" > "$Q.dump.txt"
+"$BIN" run-queries "$Q" ../../crates/turbine/tests/fixtures/entitystore/queries.txt > "$Q.results.txt"

@@ -5,6 +5,7 @@ use std::path::Path;
 use std::str::FromStr;
 
 use super::blob::BlobVault;
+use super::cache::QueryCache;
 use super::txn::StoreTransaction;
 use crate::entitystore::codec;
 use crate::entitystore::config::EntityStoreConfig;
@@ -177,6 +178,7 @@ pub struct PersistentEntityStore {
     pub(crate) names: Names,
     pub(crate) config: EntityStoreConfig,
     pub(crate) vault: BlobVault,
+    cache: QueryCache,
 }
 
 impl PersistentEntityStore {
@@ -199,6 +201,7 @@ impl PersistentEntityStore {
         }
         let vault = BlobVault::open(env.location(), env.is_read_only())?;
         let store = Self {
+            cache: QueryCache::new(config.caching_enabled, config.query_cache_capacity),
             names: Names::new(name),
             name: name.to_owned(),
             config,
@@ -243,6 +246,10 @@ impl PersistentEntityStore {
             }
         }
         txn.commit()
+    }
+
+    pub(crate) fn query_cache(&self) -> &QueryCache {
+        &self.cache
     }
 
     /// Name of the entity store.

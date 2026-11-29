@@ -1,4 +1,4 @@
-//! M5: Rust -> Java compatibility, checked by the real Xodus through
+//! M5-M8: Rust -> Java compatibility, checked by the real Xodus through
 //! `tools/xodus-fixtures` (needs a JDK; feature `entitystore-java-compat`).
 //!
 //! Run with `cargo test -p turbine --features entitystore-java-compat --test entitystore_compat_java`.
@@ -14,7 +14,9 @@ use turbine::entitystore::codec::{encode_i32, write_string};
 use turbine::entitystore::{EnvConfig, Environment, Error, StoreConfig};
 
 #[path = "common/entitystore_entity.rs"]
-mod entity_common;
+mod common;
+#[path = "common/entitystore_query.rs"]
+mod query;
 
 fn tools_dir() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tools/xodus-fixtures")
@@ -387,7 +389,7 @@ fn java_lock_excludes_rust() {
 #[test]
 fn java_reads_rust_entity_store() {
     let tmp = tempfile::tempdir().unwrap();
-    entity_common::replay_entity_scenario(tmp.path());
+    common::replay_entity_scenario(tmp.path());
     let out = java(&["verify-entity", tmp.path().to_str().unwrap()])
         .output()
         .unwrap();
@@ -406,26 +408,114 @@ fn java_reads_rust_entity_store() {
 fn java_reads_rust_blob_vault_layout() {
     use turbine::entitystore::PersistentEntityStore;
     let tmp = tempfile::tempdir().unwrap();
-    let store = PersistentEntityStore::open(
-        tmp.path(),
-        entity_common::STORE_NAME,
-        entity_common::config(false),
-    )
-    .unwrap();
+    let store =
+        PersistentEntityStore::open(tmp.path(), common::STORE_NAME, common::config(false)).unwrap();
     store
         .write(|tx| {
             for i in 0..300usize {
                 let e = tx.new_entity("Chunk")?;
-                e.set_blob("data", &entity_common::blob_bytes(10_001 + i, i))?;
+                e.set_blob("data", &common::blob_bytes(10_001 + i, i))?;
             }
             Ok(())
         })
         .unwrap();
-    let ours = store.read(entity_common::dump_txn).unwrap();
+    let ours = store.read(common::dump_txn).unwrap();
     store.close().unwrap();
     assert!(tmp.path().join("blobs/1/2b.blob").exists()); // handle 0x12b = 299
     assert_eq!(
         java_ok(&["dump-entities", tmp.path().to_str().unwrap()]),
         ours
     );
+}
+
+/// M8: Java runs the query set on the Rust replay of the `query` scenario
+/// with the same results as Rust (and as on the Java original).
+#[test]
+fn java_runs_queries_on_rust_store() {
+    let tmp = tempfile::tempdir().unwrap();
+    query::replay_query_scenario(tmp.path());
+    let queries =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/entitystore/queries.txt");
+    let java_results = java_ok(&[
+        "run-queries",
+        tmp.path().to_str().unwrap(),
+        queries.to_str().unwrap(),
+    ]);
+    assert_eq!(java_results, query::run_queries(tmp.path()));
+    let expected = std::fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/entitystore/query.results.txt"),
+    )
+    .unwrap();
+    assert_eq!(java_results, expected);
+}
+
+/// M8: Java opening a store written by Rust runs no refactoring: its open
+/// and close leave every store unchanged (each refactoring Java applies
+/// writes at least its "applied" marker into the internal settings).
+#[test]
+fn java_runs_no_refactoring_on_rust_stores() {
+    use turbine::entitystore::PersistentEntityStore;
+    // A store that Rust only created.
+    let fresh = tempfile::tempdir().unwrap();
+    PersistentEntityStore::open(fresh.path(), common::STORE_NAME, common::config(false))
+        .unwrap()
+        .close()
+        .unwrap();
+    // Stores with data: the M7 and M8 scenarios.
+    let entity = tempfile::tempdir().unwrap();
+    common::replay_entity_scenario(entity.path());
+    let queries = tempfile::tempdir().unwrap();
+    query::replay_query_scenario(queries.path());
+    for dir in [fresh.path(), entity.path(), queries.path()] {
+        assert_eq!(
+            java_ok(&["verify-no-refactoring", dir.to_str().unwrap()]),
+            "unchanged\n",
+            "{}",
+            dir.display()
+        );
+    }
+}
+
+/// Control for the test above: without one of the settings Java writes into
+/// a new store, Java runs that refactoring and the check notices it.
+#[test]
+fn java_refactoring_check_detects_a_missing_marker() {
+    use turbine::entitystore::PersistentEntityStore;
+    let tmp = tempfile::tempdir().unwrap();
+    common::replay_entity_scenario(tmp.path());
+    let env = Environment::open(tmp.path(), common::config(false).env).unwrap();
+    env.execute_in_transaction(|txn| {
+        let settings = env.open_store(
+            &format!("{}.----internal.settings----", common::STORE_NAME),
+            StoreConfig::UseExisting,
+            txn,
+        )?;
+        let mut key = Vec::new();
+        write_string(&mut key, Some("refactorMakeLinkTablesConsistent() applied"));
+        assert!(settings.delete(txn, &key)?);
+        Ok(())
+    })
+    .unwrap();
+    env.close().unwrap();
+    let out = java(&["verify-no-refactoring", tmp.path().to_str().unwrap()])
+        .output()
+        .unwrap();
+    assert!(!out.status.success());
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    // The marker is written back (keys are printed in hex) and the
+    // refactoring removes the links to entities deleted by the scenario.
+    assert!(stderr.contains("changed it"), "{stderr}");
+    assert!(
+        stderr.contains("+ store persistentEntityStore.----internal.settings----"),
+        "{stderr}"
+    );
+    assert!(
+        stderr.contains("Refactoring making links' tables consistent"),
+        "{stderr}"
+    );
+    // Rust still opens the store.
+    PersistentEntityStore::open(tmp.path(), common::STORE_NAME, common::config(true))
+        .unwrap()
+        .close()
+        .unwrap();
 }
