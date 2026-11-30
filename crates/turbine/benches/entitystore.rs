@@ -1,7 +1,7 @@
 //! Entity store benchmarks (`docs/entitystore/BENCH.md`); the same workloads
 //! run in Java with `tools/xodus-fixtures bench`.
 //!
-//! Run with `cargo bench -p turbine --features entitystore --bench entitystore`.
+//! Run with `cargo bench -p turbine --bench entitystore`.
 
 use criterion::{BatchSize, Criterion, criterion_group, criterion_main};
 use std::hint::black_box;

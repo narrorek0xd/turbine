@@ -38,7 +38,6 @@ struct TurbineContextInner {
     clock: Clock,
     parameters: ParameterStore,
     shutdown: AtomicBool,
-    #[cfg(feature = "entitystore")]
     entity_store: Option<Arc<crate::entitystore::PersistentEntityStore>>,
 }
 
@@ -83,7 +82,6 @@ impl TurbineContext {
     /// `entitystore`): given with [`TurbineContextBuilder::entity_store`] or
     /// [`TurbineExecutor::with_entity_store`](crate::TurbineExecutor::with_entity_store).
     /// Returns [`ContextError::NoEntityStore`] if none was given.
-    #[cfg(feature = "entitystore")]
     pub fn entity_store(
         &self,
     ) -> Result<Arc<crate::entitystore::PersistentEntityStore>, TurbineError> {
@@ -531,7 +529,6 @@ impl TurbineContext {
 pub struct TurbineContextBuilder {
     node_name: String,
     namespace: String,
-    #[cfg(feature = "entitystore")]
     entity_store: Option<Arc<crate::entitystore::PersistentEntityStore>>,
 }
 
@@ -541,7 +538,6 @@ impl TurbineContextBuilder {
         Self {
             node_name: node_name.into(),
             namespace: String::new(),
-            #[cfg(feature = "entitystore")]
             entity_store: None,
         }
     }
@@ -552,8 +548,7 @@ impl TurbineContextBuilder {
         self
     }
 
-    /// Give the node access to a shared entity store (feature `entitystore`).
-    #[cfg(feature = "entitystore")]
+    /// Give the node access to a shared entity store.
     pub fn entity_store(mut self, store: Arc<crate::entitystore::PersistentEntityStore>) -> Self {
         self.entity_store = Some(store);
         self
@@ -593,7 +588,6 @@ impl TurbineContextBuilder {
             clock: Clock::new(),
             parameters: ParameterStore::new(),
             shutdown: AtomicBool::new(false),
-            #[cfg(feature = "entitystore")]
             entity_store: self.entity_store,
         };
 

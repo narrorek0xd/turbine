@@ -17,8 +17,8 @@ All notable changes to the `turbine` crate. The format follows
 - `Qos::large_payload()`: queue 2, 2 borrowed samples, 1 publisher, 4 subscribers.
 - Example `07_slice_pubsub` and a README section "Large Payloads / Slices" with the
   shared memory sizing formula.
-- Embedded entity store compatible with JetBrains Xodus (feature `entitystore`,
-  see `docs/entitystore/`).
+- Embedded entity store compatible with JetBrains Xodus (`turbine::entitystore`,
+  always built in, see `docs/entitystore/`).
 
 ### Fixed
 

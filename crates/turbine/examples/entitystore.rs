@@ -7,7 +7,7 @@
 //! - Queries: ranges, sorting, link queries, case-insensitive equality
 //! - Reading a blob as `std::io::Read`, deleting an entity
 //!
-//! Run with `cargo run -p turbine --example entitystore --features entitystore`.
+//! Run with `cargo run -p turbine --example entitystore`.
 
 use log::info;
 use std::io::Read;

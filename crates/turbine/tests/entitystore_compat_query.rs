@@ -1,6 +1,5 @@
 //! M8: queries, sorting and the result cache against Java (`xodus-fixtures
 //! gen-query` / `run-queries`).
-#![cfg(feature = "entitystore")]
 
 #[path = "common/entitystore_entity.rs"]
 mod common;

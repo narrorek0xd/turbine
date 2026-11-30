@@ -1,6 +1,5 @@
 //! M4: the public `Environment` API reads every Java fixture exactly like
 //! Java's `dump` does, and follows Java's `openStore` rules.
-#![cfg(feature = "entitystore")]
 
 use pretty_assertions::assert_eq;
 use std::fmt::Write as _;

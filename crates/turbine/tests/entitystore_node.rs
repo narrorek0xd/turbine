@@ -1,5 +1,4 @@
 //! M10: an entity store shared by turbine nodes through the executor.
-#![cfg(feature = "entitystore")]
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};

@@ -5,13 +5,12 @@
 //! - Parameter declaration, retrieval, and validation
 //! - Event notification and listeners
 //! - Graceful shutdown
-//! - With the `entitystore` feature: alerts recorded in an embedded,
+//! - Alerts recorded in an embedded,
 //!   Xodus-compatible entity store by a mission log node
 
 use log::{info, warn};
 use turbine::prelude::*;
 
-#[cfg(feature = "entitystore")]
 mod mission_log;
 
 /// Strongly typed IMU sensor reading transferred via zero-copy shared memory.
@@ -210,8 +209,7 @@ fn main() -> Result<(), TurbineError> {
     imu_node.on_startup()?;
     controller_node.on_startup()?;
 
-    // Optional mission log sharing an entity store (feature `entitystore`).
-    #[cfg(feature = "entitystore")]
+    // Optional mission log sharing an entity store.
     let (store, log_ctx, mut log_node) = {
         use std::sync::Arc;
         use turbine::entitystore::{EntityStoreConfig, PersistentEntityStore};
@@ -243,7 +241,6 @@ fn main() -> Result<(), TurbineError> {
     for _ in 0..3 {
         TurbineRuntime::spin_once(&mut imu_node)?;
         TurbineRuntime::spin_once(&mut controller_node)?;
-        #[cfg(feature = "entitystore")]
         TurbineRuntime::spin_once(&mut log_node)?;
     }
 
@@ -267,7 +264,6 @@ fn main() -> Result<(), TurbineError> {
     for _ in 0..3 {
         TurbineRuntime::spin_once(&mut imu_node)?;
         TurbineRuntime::spin_once(&mut controller_node)?;
-        #[cfg(feature = "entitystore")]
         TurbineRuntime::spin_once(&mut log_node)?;
     }
 
@@ -279,7 +275,6 @@ fn main() -> Result<(), TurbineError> {
     imu_node.on_shutdown()?;
     controller_node.on_shutdown()?;
 
-    #[cfg(feature = "entitystore")]
     {
         log_ctx.request_shutdown();
         log_node.on_shutdown()?;

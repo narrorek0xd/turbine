@@ -141,8 +141,8 @@ if let Some(event_id) = listener.timed_wait(Duration::from_millis(100))? {
 }
 ```
 
-### E. Embedded Entity Store (feature `entitystore`)
-An optional, synchronous entity store whose on-disk format is compatible with JetBrains Xodus (Environment + `PersistentEntityStore`). Enable it with `--features entitystore`; see `docs/entitystore/`.
+### E. Embedded Entity Store
+A synchronous entity store, built into `turbine` (`turbine::entitystore`), whose on-disk format is compatible with JetBrains Xodus (Environment + `PersistentEntityStore`). No Cargo feature is needed; see `docs/entitystore/`.
 
 ```rust
 use turbine::entitystore::{EntityStoreConfig, PersistentEntityStore};
@@ -156,7 +156,7 @@ store.write(|tx| {
 })?;
 ```
 
-Nodes of one process share one store: `TurbineExecutor::new().with_entity_store(Arc::new(store))`, then `context.entity_store()?` in `TurbineNode::new`; `entitystore::node::GcNode` runs the garbage collector on the executor's schedule. `turbine_example_app` shows it with `--features entitystore`.
+Nodes of one process share one store: `TurbineExecutor::new().with_entity_store(Arc::new(store))`, then `context.entity_store()?` in `TurbineNode::new`; `entitystore::node::GcNode` runs the garbage collector on the executor's schedule. `turbine_example_app` shows it.
 
 ### F. Large Payloads / Slices
 For camera frames, point clouds, maps or audio, use a slice topic: a payload `[T]` whose length is chosen per sample, plus a small typed header `H`. A 360p frame then takes 360p worth of memory, even on a topic sized for 1080p.
