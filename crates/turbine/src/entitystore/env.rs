@@ -335,7 +335,7 @@ impl Environment {
         let _ = self
             .inner
             .gc_suspended
-            .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1));
+            .try_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1));
     }
 
     /// Closes the environment: stops the GC, stores the utilization profile,
