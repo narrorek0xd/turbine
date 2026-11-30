@@ -12,7 +12,7 @@ Turbine models key ROS 2 concepts with idiomatic Rust ownership, type safety, an
 +-------------------------------------------------------------------------+
 |                              Turbine Node                               |
 |   - Owns `TurbineContext`                                               |
-|   - Implements `TurbineNode` trait (`new`, `loop_item`, `on_shutdown`)  |
+|   - Implements `TurbineNode` trait (`new`, `on_startup`, `loop_item`, `on_shutdown`)  |
 +-------------------------------------------------------------------------+
          |                      |                     |              |
          v                      v                     v              v
@@ -183,6 +183,7 @@ pub trait TurbineNode: Sized {
     type Error;
 
     fn new(context: TurbineContext) -> Result<Self, Self::Error>;
+    fn on_startup(&mut self) -> Result<(), Self::Error> { Ok(()) }
     fn loop_item(&mut self) -> Result<(), Self::Error>;
     fn on_shutdown(&mut self) -> Result<(), Self::Error> { Ok(()) }
 }
@@ -191,7 +192,7 @@ pub trait TurbineNode: Sized {
 ### Execution Functions
 - `TurbineRuntime::spin_once(&mut node)`: Executes a single iteration of `loop_item()`.
 - `TurbineRuntime::spin_steps(&mut node, steps, pacing)`: Executes `steps` iterations with optional inter-step pacing.
-- `TurbineRuntime::spin_until_shutdown(&mut node, context, pacing)`: Runs until `context.is_shutdown()` is asserted or a termination signal is received.
+- `TurbineRuntime::spin_until_shutdown(&mut node, context, pacing)`: Calls `on_startup()`, then runs until `context.is_shutdown()` is asserted or a termination signal is received.
 
 ---
 

@@ -40,12 +40,14 @@ impl TurbineRuntime {
         Ok(())
     }
 
-    /// Continuously execute the node's main loop until the context receives a shutdown signal.
+    /// Call `on_startup`, then execute the node's main loop until the context
+    /// receives a shutdown signal, then call `on_shutdown`.
     pub fn spin_until_shutdown<N: TurbineNode>(
         node: &mut N,
         context: &TurbineContext,
         loop_rate: Option<Duration>,
     ) -> Result<(), N::Error> {
+        node.on_startup()?;
         while !context.is_shutdown() {
             let start = Instant::now();
             node.loop_item()?;
@@ -129,7 +131,7 @@ impl NodeEnv {
 /// Multi-node executor running every registered node in its own named thread.
 ///
 /// Each node goes through `Created -> SettingUp -> Running`, and lands in `Faulted`
-/// when `new` or `loop_item` fails. A faulted node stays idle until shutdown.
+/// when `new`, `on_startup` or `loop_item` fails. A faulted node stays idle until shutdown.
 /// A node thread ends when its context requests shutdown or the executor's
 /// shutdown handle is set.
 pub struct TurbineExecutor {
@@ -264,6 +266,7 @@ fn run_node<N: TurbineNode>(
                     .map_err(|err| err.to_string())
                     .and_then(|ctx| {
                         N::new(ctx.clone())
+                            .and_then(|mut n| n.on_startup().map(|()| n))
                             .map(|n| (n, ctx))
                             .map_err(|err| err.to_string())
                     });
@@ -357,6 +360,88 @@ mod tests {
         fn loop_item(&mut self) -> Result<(), Self::Error> {
             Ok(())
         }
+    }
+
+    static STARTUP_LOOPS: AtomicU64 = AtomicU64::new(0);
+
+    struct StartupNode {
+        context: TurbineContext,
+        started: bool,
+    }
+
+    impl TurbineNode for StartupNode {
+        type Error = TurbineError;
+
+        fn new(context: TurbineContext) -> Result<Self, Self::Error> {
+            Ok(Self {
+                context,
+                started: false,
+            })
+        }
+
+        fn on_startup(&mut self) -> Result<(), Self::Error> {
+            self.started = true;
+            Ok(())
+        }
+
+        fn loop_item(&mut self) -> Result<(), Self::Error> {
+            assert!(self.started, "loop_item before on_startup");
+            STARTUP_LOOPS.fetch_add(1, Ordering::SeqCst);
+            self.context.request_shutdown();
+            Ok(())
+        }
+    }
+
+    static FAILED_STARTUP_LOOPS: AtomicU64 = AtomicU64::new(0);
+
+    struct FailingStartupNode;
+
+    impl TurbineNode for FailingStartupNode {
+        type Error = TurbineError;
+
+        fn new(_context: TurbineContext) -> Result<Self, Self::Error> {
+            Ok(Self)
+        }
+
+        fn on_startup(&mut self) -> Result<(), Self::Error> {
+            Err(ContextError::NodeInitFailed("startup boom".into()).into())
+        }
+
+        fn loop_item(&mut self) -> Result<(), Self::Error> {
+            FAILED_STARTUP_LOOPS.fetch_add(1, Ordering::SeqCst);
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn test_spin_until_shutdown_calls_on_startup() {
+        let ctx = TurbineContext::builder("startup_spin").build().unwrap();
+        let mut node = StartupNode::new(ctx.clone()).unwrap();
+        TurbineRuntime::spin_until_shutdown(&mut node, &ctx, None).unwrap();
+        assert!(node.started);
+    }
+
+    #[test]
+    fn test_executor_on_startup() {
+        let mut executor = TurbineExecutor::new();
+        executor
+            .add_node::<StartupNode>("exec_startup", None)
+            .unwrap();
+        executor
+            .add_node::<FailingStartupNode>("exec_failing_startup", None)
+            .unwrap();
+
+        let stop = executor.shutdown_handle();
+        let stopper = thread::spawn(move || {
+            thread::sleep(Duration::from_millis(300));
+            stop.store(true, Ordering::SeqCst);
+        });
+
+        executor.spin().unwrap();
+        stopper.join().unwrap();
+        // Shared with `test_spin_until_shutdown_calls_on_startup`, which may run concurrently.
+        assert!(STARTUP_LOOPS.load(Ordering::SeqCst) >= 1);
+        assert_eq!(FAILED_STARTUP_LOOPS.load(Ordering::SeqCst), 0);
     }
 
     #[test]
