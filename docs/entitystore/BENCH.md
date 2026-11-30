@@ -17,7 +17,7 @@ Java: median of 10–5000 rounds after 2–2000 warm-up rounds for the JIT).
 ## How to reproduce
 
 ```bash
-cargo bench -p turbine --features entitystore --bench entitystore
+cargo bench -p turbine --bench entitystore
 ```
 
 ```bash

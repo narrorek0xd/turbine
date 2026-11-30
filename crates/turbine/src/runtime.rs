@@ -112,14 +112,12 @@ type NodeRunner = Box<dyn FnOnce(&AtomicBool, &NodeEnv) + Send>;
 /// Resources the executor hands to the context of every node it builds.
 #[derive(Clone, Default)]
 struct NodeEnv {
-    #[cfg(feature = "entitystore")]
     entity_store: Option<Arc<crate::entitystore::PersistentEntityStore>>,
 }
 
 impl NodeEnv {
     fn context(&self, name: &str) -> Result<TurbineContext, TurbineError> {
         let builder = TurbineContext::builder(name);
-        #[cfg(feature = "entitystore")]
         let builder = match &self.entity_store {
             Some(store) => builder.entity_store(store.clone()),
             None => builder,
@@ -162,7 +160,6 @@ impl TurbineExecutor {
     /// Open it with `gc_background_thread = false` and add a
     /// [`GcNode`](crate::entitystore::node::GcNode) to collect garbage on the
     /// executor's schedule.
-    #[cfg(feature = "entitystore")]
     pub fn with_entity_store(
         mut self,
         store: Arc<crate::entitystore::PersistentEntityStore>,
@@ -214,7 +211,7 @@ impl TurbineExecutor {
     /// Run all registered nodes and block until every node thread has finished.
     ///
     /// The nodes are consumed, and the executor drops its handle to the shared
-    /// entity store (feature `entitystore`).
+    /// entity store.
     pub fn spin(&mut self) -> Result<(), TurbineError> {
         if self.nodes.is_empty() {
             return Err(RuntimeError::NodesEmpty.into());

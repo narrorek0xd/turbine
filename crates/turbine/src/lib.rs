@@ -17,7 +17,6 @@
 
 pub mod clock;
 pub mod context;
-#[cfg(feature = "entitystore")]
 pub mod entitystore;
 pub mod error;
 pub mod event;

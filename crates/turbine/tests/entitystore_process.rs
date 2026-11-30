@@ -5,7 +5,7 @@
 //!   a random moment; after reopening (recovery) the environment holds
 //!   exactly a prefix of the commits.
 //! * lock: a child holds an environment open; the parent gets `Locked`.
-#![cfg(all(feature = "entitystore", unix))]
+#![cfg(unix)]
 
 use std::io::{BufRead, BufReader};
 use std::path::Path;
@@ -208,7 +208,7 @@ fn kill_in_commit_quick() {
 }
 
 /// The full test of the spec (≥ 200 kills); run in the nightly job with
-/// `cargo test --features entitystore --test entitystore_process -- --ignored`.
+/// `cargo test --test entitystore_process -- --ignored`.
 #[test]
 #[ignore = "long-running; nightly"]
 fn kill_in_commit_200() {

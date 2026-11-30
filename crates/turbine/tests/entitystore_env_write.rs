@@ -3,7 +3,6 @@
 //! The strongest check without a JVM: the Java fixture scenarios are
 //! replayed through the Rust API and the resulting files are compared with
 //! Java's byte for byte.
-#![cfg(feature = "entitystore")]
 
 use std::path::{Path, PathBuf};
 use turbine::entitystore::codec::{encode_i32, write_string};
