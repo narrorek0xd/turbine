@@ -1,7 +1,7 @@
 //! Example 04: TurbineNode Lifecycle & Deterministic Execution Model.
 //!
 //! Demonstrates:
-//! - Implementing `TurbineNode` trait (`new`, `loop_item`, `on_shutdown`)
+//! - Implementing `TurbineNode` trait (`new`, `on_startup`, `loop_item`, `on_shutdown`)
 //! - Deterministic execution via `TurbineRuntime::spin_steps` or `spin_until_shutdown`
 //! - Safe state handling without hidden global singletons or mandatory async runtimes
 
@@ -48,6 +48,11 @@ impl TurbineNode for HeartbeatNode {
         Ok(())
     }
 
+    fn on_startup(&mut self) -> Result<(), Self::Error> {
+        info!("[{}] Node starting up.", self.context.node_name());
+        Ok(())
+    }
+
     fn on_shutdown(&mut self) -> Result<(), Self::Error> {
         info!(
             "[{}] Node shutting down gracefully after {} ticks.",
@@ -64,6 +69,7 @@ fn main() -> Result<(), TurbineError> {
 
     let ctx = TurbineContext::builder("heartbeat_node").build()?;
     let mut node = HeartbeatNode::new(ctx)?;
+    node.on_startup()?;
 
     // Execute 5 deterministic iterations with 10ms pacing
     TurbineRuntime::spin_steps(&mut node, 5, Some(std::time::Duration::from_millis(10)))?;

@@ -16,6 +16,11 @@ pub trait TurbineNode: Sized {
     /// Publishers, subscribers, services, parameters, and events should be set up here.
     fn new(context: TurbineContext) -> Result<Self, Self::Error>;
 
+    /// Optional lifecycle callback executed once after `new`, before the first `loop_item`.
+    fn on_startup(&mut self) -> Result<(), Self::Error> {
+        Ok(())
+    }
+
     /// Process a single iteration of the node's main loop.
     ///
     /// This method is called repeatedly by the runtime/executor in a deterministic cycle.

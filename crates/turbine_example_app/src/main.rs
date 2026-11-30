@@ -207,6 +207,8 @@ fn main() -> Result<(), TurbineError> {
     // 2. Instantiate nodes
     let mut imu_node = ImuSensorNode::new(imu_ctx.clone())?;
     let mut controller_node = RobotControllerNode::new(controller_ctx.clone())?;
+    imu_node.on_startup()?;
+    controller_node.on_startup()?;
 
     // Optional mission log sharing an entity store (feature `entitystore`).
     #[cfg(feature = "entitystore")]
@@ -226,7 +228,8 @@ fn main() -> Result<(), TurbineError> {
             .namespace("robot1")
             .entity_store(store.clone())
             .build()?;
-        let log_node = mission_log::MissionLogNode::new(log_ctx.clone())?;
+        let mut log_node = mission_log::MissionLogNode::new(log_ctx.clone())?;
+        log_node.on_startup()?;
         (store, log_ctx, log_node)
     };
 
