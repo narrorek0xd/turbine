@@ -1,6 +1,5 @@
 //! M7: the entity store against Java fixtures (`tools/xodus-fixtures
 //! gen-entity`), plus semantics of the Rust API.
-#![cfg(feature = "entitystore")]
 
 #[path = "common/entitystore_entity.rs"]
 mod common;

@@ -1,7 +1,7 @@
 //! Embedded transactional entity store, binary compatible with
 //! [JetBrains Xodus] 3.1 (`Environment` + `PersistentEntityStore`).
 //!
-//! Enabled with the `entitystore` Cargo feature. A database directory written by the
+//! Part of `turbine`; no Cargo feature is needed. A database directory written by the
 //! Java implementation can be opened here and vice versa: a store written on a
 //! drone opens unchanged in a JVM service using Xodus, and the other way round.
 //! Compatibility covers the *file format*, not the Java API — the Rust API is
@@ -51,7 +51,7 @@
 //! ```
 //!
 //! A complete program is `examples/entitystore.rs`
-//! (`cargo run -p turbine --example entitystore --features entitystore`).
+//! (`cargo run -p turbine --example entitystore`).
 //!
 //! # Two levels of API
 //!

@@ -29,8 +29,7 @@ pub enum TurbineError {
     #[error("Runtime error: {0}")]
     Runtime(#[from] RuntimeError),
 
-    /// Xodus-compatible storage engine error (feature `entitystore`).
-    #[cfg(feature = "entitystore")]
+    /// Xodus-compatible storage engine error.
     #[error("Entity store error: {0}")]
     EntityStore(#[from] crate::entitystore::Error),
 
@@ -62,8 +61,7 @@ pub enum ContextError {
     #[error("Iceoryx node initialization failed: {0}")]
     NodeInitFailed(String),
 
-    /// No entity store was given to this context (feature `entitystore`).
-    #[cfg(feature = "entitystore")]
+    /// No entity store was given to this context.
     #[error("No entity store was given to the context")]
     NoEntityStore,
 }

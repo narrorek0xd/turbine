@@ -174,3 +174,10 @@ Public additions: `StoreTransaction::{find, find_range, find_starting_with, find
 - One addition found by the test: `TurbineExecutor::spin` drops the executor's handle to the store when it returns (the nodes are consumed too), otherwise `Arc::try_unwrap` after `spin` could never succeed.
 - `tests/entitystore_node.rs`: writer and reader nodes plus a GC node in one executor (the reader checks on every loop that it sees a prefix of the committed samples and stops the executor when it has all 50; the store is then closed and reopened), the `NoEntityStore` error, and a context built with the builder.
 - `turbine_example_app` feature `entitystore`: `MissionLogNode` stores `imu_alert` events as `Alert` entities in `$TMPDIR/turbine-example-app-store`; Java's `dump-entities` reads them and `verify-no-refactoring` leaves the store unchanged.
+
+## Entity store built into `turbine` (2026-11-30)
+
+- The `entitystore` Cargo feature was removed: `turbine::entitystore`, `TurbineError::EntityStore`, `ContextError::NoEntityStore`, `TurbineContextBuilder::entity_store`, `TurbineExecutor::with_entity_store` and `TurbineContext::entity_store` are always compiled. Its dependencies are regular dependencies of `turbine` (`nix` stays unix-only). Earlier sections that mention `#[cfg(feature = "entitystore")]` or `--features entitystore` describe the state before this change.
+- `turbine_example_app` lost its `entitystore` feature; the mission log node always runs.
+- `entitystore-java-compat` stays as an opt-in feature (now empty) because those tests need a JDK.
+- CI no longer needs a feature matrix: one build/test/clippy pass covers everything.
