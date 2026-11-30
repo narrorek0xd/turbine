@@ -10,9 +10,11 @@ use crate::parameter::{ParameterDescriptor, ParameterStore, ParameterValue};
 use crate::pubsub::{Publisher, Subscriber};
 use crate::qos::Qos;
 use crate::service::{ServiceClient, ServiceMessage, ServiceServer};
+use crate::slice::{SlicePublisher, SliceQos, SliceSubscriber};
 use iceoryx2::node::{Node, NodeBuilder};
 use iceoryx2::prelude::{NodeName, PlacementDefault, ServiceName, ZeroCopySend};
 use iceoryx2::service::ipc;
+use iceoryx2::service::port_factory::publish_subscribe::PortFactory;
 use std::fmt::Debug;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -141,6 +143,12 @@ impl TurbineContext {
     }
 
     /// Create a strongly typed Publisher over iceoryx with specified QoS.
+    ///
+    /// The `Default` bound is kept for compatibility only:
+    /// [`Publisher::loan`] initializes samples in place through
+    /// [`PlacementDefault`] and never calls `T::default()`. It may be dropped
+    /// in a future minor version. For variable-length data see
+    /// [`create_slice_publisher`](Self::create_slice_publisher).
     pub fn create_publisher<T>(
         &self,
         topic_name: &str,
@@ -220,6 +228,101 @@ impl TurbineContext {
             })?;
 
         Ok(Subscriber::new(topic_name.to_string(), subscriber, factory))
+    }
+
+    /// Open or create the iceoryx service for a slice topic `[T]` with header `H`.
+    fn open_slice_service<T, H>(
+        &self,
+        topic_name: &str,
+        qos: &SliceQos,
+    ) -> Result<Arc<PortFactory<ipc::Service, [T], H>>, TurbineError>
+    where
+        T: Debug + Copy + Default + ZeroCopySend + 'static,
+        H: Debug + Copy + Default + ZeroCopySend + 'static,
+    {
+        if self.is_shutdown() {
+            return Err(ContextError::AlreadyShutdown.into());
+        }
+
+        let srv_name = self.make_service_name(topic_name)?;
+        let service = self
+            .inner
+            .iox_node
+            .service_builder(&srv_name)
+            .publish_subscribe::<[T]>()
+            .user_header::<H>()
+            .max_publishers(qos.base.max_publishers)
+            .max_subscribers(qos.base.max_subscribers)
+            .subscriber_max_buffer_size(qos.base.queue_capacity)
+            .subscriber_max_borrowed_samples(qos.base.max_borrowed_samples)
+            .open_or_create()
+            .map_err(|err| PubSubError::ServiceCreationFailed {
+                topic: topic_name.to_string(),
+                details: format!("{err:?}"),
+            })?;
+        Ok(Arc::new(service))
+    }
+
+    /// Create a publisher of variable-length slices `[T]` with a typed header `H`.
+    ///
+    /// Publisher and subscribers must agree on `T` and `H`; opening a topic
+    /// with different types (or as a typed topic) fails with
+    /// [`PubSubError::ServiceCreationFailed`]. `qos.initial_max_len` may differ
+    /// between them: the publisher's value sets the limit.
+    pub fn create_slice_publisher<T, H>(
+        &self,
+        topic_name: &str,
+        qos: SliceQos,
+    ) -> Result<SlicePublisher<T, H>, TurbineError>
+    where
+        T: Debug + Copy + Default + ZeroCopySend + 'static,
+        H: Debug + Copy + Default + ZeroCopySend + 'static,
+    {
+        let factory = self.open_slice_service::<T, H>(topic_name, &qos)?;
+        let publisher = factory
+            .publisher_builder()
+            .initial_max_slice_len(qos.initial_max_len)
+            .allocation_strategy(qos.allocation.to_iceoryx())
+            .max_loaned_samples(qos.max_loaned_samples)
+            .create()
+            .map_err(|err| PubSubError::PublisherCreationFailed {
+                topic: topic_name.to_string(),
+                details: format!("{err:?}"),
+            })?;
+
+        Ok(SlicePublisher::new(
+            topic_name.to_string(),
+            publisher,
+            qos.allocation,
+            factory,
+        ))
+    }
+
+    /// Create a subscriber of variable-length slices `[T]` with a typed header `H`.
+    pub fn create_slice_subscriber<T, H>(
+        &self,
+        topic_name: &str,
+        qos: SliceQos,
+    ) -> Result<SliceSubscriber<T, H>, TurbineError>
+    where
+        T: Debug + Copy + Default + ZeroCopySend + 'static,
+        H: Debug + Copy + Default + ZeroCopySend + 'static,
+    {
+        let factory = self.open_slice_service::<T, H>(topic_name, &qos)?;
+        let subscriber = factory
+            .subscriber_builder()
+            .buffer_size(qos.base.queue_capacity)
+            .create()
+            .map_err(|err| PubSubError::SubscriberCreationFailed {
+                topic: topic_name.to_string(),
+                details: format!("{err:?}"),
+            })?;
+
+        Ok(SliceSubscriber::new(
+            topic_name.to_string(),
+            subscriber,
+            factory,
+        ))
     }
 
     /// Create a Request/Response Service Server over iceoryx.

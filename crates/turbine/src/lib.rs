@@ -9,6 +9,7 @@
 //! - **Eclipse iceoryx Transport**: True zero-copy data transfer and lock-free shared memory communication.
 //! - **ROS 2-inspired Lifecycle & Node Architecture**: `TurbineNode` trait with `new` and `loop_item` lifecycle steps.
 //! - **Typed Publish/Subscribe**: Bounded queues with explicit QoS settings.
+//! - **Slice Publish/Subscribe**: Variable-length `[T]` payloads with a typed header for large data (camera frames, point clouds).
 //! - **Request/Response Services**: Client/Server communication with correlation IDs and timeouts.
 //! - **Typed Node Parameters**: Runtime declaration, retrieval, validation, and read-only flags.
 //! - **Event Notification**: Lightweight, non-blocking and timeout-aware event signaling.
@@ -26,6 +27,7 @@ pub mod pubsub;
 pub mod qos;
 pub mod runtime;
 pub mod service;
+pub mod slice;
 
 pub use clock::{Clock, Time};
 pub use context::{NodeMetadata, TurbineContext, TurbineContextBuilder};
@@ -39,6 +41,9 @@ pub use pubsub::{Publisher, Sample, SampleMut, Subscriber, Topic};
 pub use qos::{HistoryPolicy, Qos};
 pub use runtime::{TurbineExecutor, TurbineRuntime};
 pub use service::{RequestHandle, ServiceClient, ServiceMessage, ServiceServer};
+pub use slice::{
+    SliceAllocation, SlicePublisher, SliceQos, SliceSample, SliceSampleMut, SliceSubscriber,
+};
 
 // Re-export iceoryx2 derives for convenience
 pub use iceoryx2::prelude::{PlacementDefault, ZeroCopySend};
@@ -58,6 +63,9 @@ pub mod prelude {
     pub use crate::qos::{HistoryPolicy, Qos};
     pub use crate::runtime::{TurbineExecutor, TurbineRuntime};
     pub use crate::service::{RequestHandle, ServiceClient, ServiceMessage, ServiceServer};
+    pub use crate::slice::{
+        SliceAllocation, SlicePublisher, SliceQos, SliceSample, SliceSampleMut, SliceSubscriber,
+    };
     pub use iceoryx2::prelude::{PlacementDefault, ZeroCopySend};
 }
 

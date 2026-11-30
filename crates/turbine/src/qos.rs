@@ -70,6 +70,22 @@ impl Qos {
         }
     }
 
+    /// QoS profile for large payloads (camera frames, point clouds, maps).
+    ///
+    /// The consumer wants the newest sample, so the queue and the number of
+    /// borrowed samples are kept minimal to limit shared memory. A single
+    /// publisher owns the topic; a second publisher fails at creation.
+    /// This is the default `base` of [`SliceQos::new`](crate::slice::SliceQos::new).
+    pub fn large_payload() -> Self {
+        Self {
+            queue_capacity: 2,
+            history: HistoryPolicy::KeepLast(1),
+            max_publishers: 1,
+            max_subscribers: 4,
+            max_borrowed_samples: 2,
+        }
+    }
+
     /// QoS profile suitable for reliable request/response services.
     pub fn services_default() -> Self {
         Self {

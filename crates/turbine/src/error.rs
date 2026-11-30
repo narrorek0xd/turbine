@@ -120,6 +120,18 @@ pub enum PubSubError {
         details: String,
     },
 
+    /// A slice longer than the publisher's fixed limit was requested
+    /// ([`SliceAllocation::Static`](crate::slice::SliceAllocation::Static)).
+    #[error("Slice for topic '{topic}' too large: requested {requested} elements, max {max}")]
+    SliceTooLarge {
+        /// The topic name.
+        topic: String,
+        /// Requested number of elements.
+        requested: usize,
+        /// Maximum number of elements.
+        max: usize,
+    },
+
     /// Receiving a message failed.
     #[error("Failed to receive sample on topic '{topic}': {details}")]
     ReceiveFailed {
