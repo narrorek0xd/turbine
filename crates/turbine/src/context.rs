@@ -4,8 +4,7 @@
 //! configuration parameters, events, clock, and lifecycle state.
 
 use crate::clock::Clock;
-use crate::database::{Database, DatabaseConfig};
-use crate::error::{ContextError, DatabaseError, EventError, PubSubError, TurbineError};
+use crate::error::{ContextError, EventError, PubSubError, TurbineError};
 use crate::event::{EventListener, EventNotifier};
 use crate::parameter::{ParameterDescriptor, ParameterStore, ParameterValue};
 use crate::pubsub::{Publisher, Subscriber};
@@ -37,6 +36,8 @@ struct TurbineContextInner {
     clock: Clock,
     parameters: ParameterStore,
     shutdown: AtomicBool,
+    #[cfg(feature = "entitystore")]
+    entity_store: Option<Arc<crate::entitystore::PersistentEntityStore>>,
 }
 
 /// The central context owning and managing node communication resources.
@@ -74,6 +75,20 @@ impl TurbineContext {
     /// Access the monotonic clock.
     pub fn clock(&self) -> &Clock {
         &self.inner.clock
+    }
+
+    /// The entity store shared by the nodes of this process (feature
+    /// `entitystore`): given with [`TurbineContextBuilder::entity_store`] or
+    /// [`TurbineExecutor::with_entity_store`](crate::TurbineExecutor::with_entity_store).
+    /// Returns [`ContextError::NoEntityStore`] if none was given.
+    #[cfg(feature = "entitystore")]
+    pub fn entity_store(
+        &self,
+    ) -> Result<Arc<crate::entitystore::PersistentEntityStore>, TurbineError> {
+        self.inner
+            .entity_store
+            .clone()
+            .ok_or_else(|| ContextError::NoEntityStore.into())
     }
 
     /// Check if context shutdown has been requested.
@@ -382,55 +397,14 @@ impl TurbineContext {
     pub fn list_parameters(&self) -> Vec<String> {
         self.inner.parameters.list()
     }
-
-    /// Create a SQLite database instance managed within this context.
-    pub fn create_database(
-        &self,
-        db_name: &str,
-        url_or_path: &str,
-    ) -> Result<Database, TurbineError> {
-        let config = DatabaseConfig::new(url_or_path);
-        self.create_database_with_config(db_name, config)
-    }
-
-    /// Create an in-memory SQLite database instance within this context.
-    pub fn create_in_memory_database(&self, db_name: &str) -> Result<Database, TurbineError> {
-        let config = DatabaseConfig::in_memory_shared(db_name);
-        self.create_database_with_config(db_name, config)
-    }
-
-    /// Create a SQLite database instance with customized configuration.
-    pub fn create_database_with_config(
-        &self,
-        db_name: &str,
-        config: DatabaseConfig,
-    ) -> Result<Database, TurbineError> {
-        if self.is_shutdown() {
-            return Err(ContextError::AlreadyShutdown.into());
-        }
-
-        let trimmed = db_name.trim();
-        if trimmed.is_empty() {
-            return Err(DatabaseError::InvalidDatabaseName(
-                "Database name cannot be empty".to_string(),
-            )
-            .into());
-        }
-
-        let full_name = if self.inner.metadata.namespace.is_empty() {
-            trimmed.to_string()
-        } else {
-            format!("{}_{}", self.inner.metadata.namespace, trimmed)
-        };
-
-        Database::new(full_name, config).map_err(TurbineError::Database)
-    }
 }
 
 /// Builder for creating and configuring a `TurbineContext`.
 pub struct TurbineContextBuilder {
     node_name: String,
     namespace: String,
+    #[cfg(feature = "entitystore")]
+    entity_store: Option<Arc<crate::entitystore::PersistentEntityStore>>,
 }
 
 impl TurbineContextBuilder {
@@ -439,12 +413,21 @@ impl TurbineContextBuilder {
         Self {
             node_name: node_name.into(),
             namespace: String::new(),
+            #[cfg(feature = "entitystore")]
+            entity_store: None,
         }
     }
 
     /// Set the namespace prefix for the node.
     pub fn namespace<NS: Into<String>>(mut self, namespace: NS) -> Self {
         self.namespace = namespace.into();
+        self
+    }
+
+    /// Give the node access to a shared entity store (feature `entitystore`).
+    #[cfg(feature = "entitystore")]
+    pub fn entity_store(mut self, store: Arc<crate::entitystore::PersistentEntityStore>) -> Self {
+        self.entity_store = Some(store);
         self
     }
 
@@ -482,6 +465,8 @@ impl TurbineContextBuilder {
             clock: Clock::new(),
             parameters: ParameterStore::new(),
             shutdown: AtomicBool::new(false),
+            #[cfg(feature = "entitystore")]
+            entity_store: self.entity_store,
         };
 
         Ok(TurbineContext {

@@ -3,6 +3,11 @@ name = "turbine_example_app"
 version = "0.1.0"
 edition = "2024"
 
+[features]
+default = []
+# Records IMU alerts in an embedded, Xodus-compatible entity store.
+entitystore = ["turbine/entitystore"]
+
 [dependencies]
 turbine = { path = "../turbine" }
 iceoryx2 = "0.9.3"

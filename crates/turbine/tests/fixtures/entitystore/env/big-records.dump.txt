@@ -1,0 +1,5 @@
+store big duplicates=false prefixing=false count=4
+  80000000 #70000:a0642bfc51972450
+  80000001 #200000:1b97ee2a9fbf3059
+  80000002 #65528:934f8dbc7e02abca
+  80000003 53bc58

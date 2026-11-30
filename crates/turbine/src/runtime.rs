@@ -105,7 +105,26 @@ fn transition(node_name: &str, state: &mut NodeState, next: NodeState) {
     }
 }
 
-type NodeRunner = Box<dyn FnOnce(&AtomicBool) + Send>;
+type NodeRunner = Box<dyn FnOnce(&AtomicBool, &NodeEnv) + Send>;
+
+/// Resources the executor hands to the context of every node it builds.
+#[derive(Clone, Default)]
+struct NodeEnv {
+    #[cfg(feature = "entitystore")]
+    entity_store: Option<Arc<crate::entitystore::PersistentEntityStore>>,
+}
+
+impl NodeEnv {
+    fn context(&self, name: &str) -> Result<TurbineContext, TurbineError> {
+        let builder = TurbineContext::builder(name);
+        #[cfg(feature = "entitystore")]
+        let builder = match &self.entity_store {
+            Some(store) => builder.entity_store(store.clone()),
+            None => builder,
+        };
+        builder.build()
+    }
+}
 
 /// Multi-node executor running every registered node in its own named thread.
 ///
@@ -116,6 +135,7 @@ type NodeRunner = Box<dyn FnOnce(&AtomicBool) + Send>;
 pub struct TurbineExecutor {
     nodes: Vec<(String, NodeRunner)>,
     shutdown: Arc<AtomicBool>,
+    env: NodeEnv,
 }
 
 impl Default for TurbineExecutor {
@@ -130,7 +150,23 @@ impl TurbineExecutor {
         Self {
             nodes: Vec::new(),
             shutdown: Arc::new(AtomicBool::new(false)),
+            env: NodeEnv::default(),
         }
+    }
+
+    /// Share an entity store with every node of this executor (feature
+    /// `entitystore`); nodes get it with
+    /// [`TurbineContext::entity_store`](crate::TurbineContext::entity_store).
+    /// Open it with `gc_background_thread = false` and add a
+    /// [`GcNode`](crate::entitystore::node::GcNode) to collect garbage on the
+    /// executor's schedule.
+    #[cfg(feature = "entitystore")]
+    pub fn with_entity_store(
+        mut self,
+        store: Arc<crate::entitystore::PersistentEntityStore>,
+    ) -> Self {
+        self.env.entity_store = Some(store);
+        self
     }
 
     /// Install a global logger with node thread names in every line.
@@ -168,12 +204,15 @@ impl TurbineExecutor {
         let node_name = name.clone();
         self.nodes.push((
             name,
-            Box::new(move |stop| run_node::<N>(&node_name, loop_rate, stop)),
+            Box::new(move |stop, env| run_node::<N>(&node_name, loop_rate, stop, env)),
         ));
         Ok(())
     }
 
     /// Run all registered nodes and block until every node thread has finished.
+    ///
+    /// The nodes are consumed, and the executor drops its handle to the shared
+    /// entity store (feature `entitystore`).
     pub fn spin(&mut self) -> Result<(), TurbineError> {
         if self.nodes.is_empty() {
             return Err(RuntimeError::NodesEmpty.into());
@@ -181,11 +220,14 @@ impl TurbineExecutor {
 
         log::info!("Starting turbine loop ...");
         let stop = &*self.shutdown;
+        // The executor gives up its shared resources with its nodes, so the
+        // caller can close the entity store after `spin` returns.
+        let env = &std::mem::take(&mut self.env);
         thread::scope(|scope| {
             for (name, run) in self.nodes.drain(..) {
                 let spawned = thread::Builder::new()
                     .name(name.clone())
-                    .spawn_scoped(scope, move || run(stop));
+                    .spawn_scoped(scope, move || run(stop, env));
                 if let Err(err) = spawned {
                     stop.store(true, Ordering::SeqCst);
                     return Err(RuntimeError::ExecutionFailed(format!(
@@ -199,7 +241,12 @@ impl TurbineExecutor {
     }
 }
 
-fn run_node<N: TurbineNode>(name: &str, loop_rate: Option<Duration>, stop: &AtomicBool) {
+fn run_node<N: TurbineNode>(
+    name: &str,
+    loop_rate: Option<Duration>,
+    stop: &AtomicBool,
+    env: &NodeEnv,
+) {
     const REPORT_INTERVAL: Duration = Duration::from_secs(60);
 
     let mut state = NodeState::Created;
@@ -207,13 +254,13 @@ fn run_node<N: TurbineNode>(name: &str, loop_rate: Option<Duration>, stop: &Atom
     let mut iterations: u64 = 0;
     let mut last_report = Instant::now();
 
-    while !stop.load(Ordering::Relaxed)
-        && !node.as_ref().is_some_and(|(_, ctx)| ctx.is_shutdown())
+    while !stop.load(Ordering::Relaxed) && !node.as_ref().is_some_and(|(_, ctx)| ctx.is_shutdown())
     {
         match state {
             NodeState::Created => transition(name, &mut state, NodeState::SettingUp),
             NodeState::SettingUp => {
-                let setup = TurbineContext::new(name)
+                let setup = env
+                    .context(name)
                     .map_err(|err| err.to_string())
                     .and_then(|ctx| {
                         N::new(ctx.clone())
@@ -263,10 +310,10 @@ fn run_node<N: TurbineNode>(name: &str, loop_rate: Option<Duration>, stop: &Atom
         }
     }
 
-    if let Some((mut n, _)) = node {
-        if let Err(err) = n.on_shutdown() {
-            log::error!("Node {name} shutdown failed: {err}");
-        }
+    if let Some((mut n, _)) = node
+        && let Err(err) = n.on_shutdown()
+    {
+        log::error!("Node {name} shutdown failed: {err}");
     }
     log::info!("Node {name} stopped");
 }
@@ -320,9 +367,17 @@ mod tests {
             Err(TurbineError::Runtime(RuntimeError::NodesEmpty))
         ));
 
-        executor.add_node::<CounterNode>("exec_counter", None).unwrap();
-        executor.add_node::<FailingNode>("exec_failing", None).unwrap();
-        assert!(executor.add_node::<CounterNode>("exec_counter", None).is_err());
+        executor
+            .add_node::<CounterNode>("exec_counter", None)
+            .unwrap();
+        executor
+            .add_node::<FailingNode>("exec_failing", None)
+            .unwrap();
+        assert!(
+            executor
+                .add_node::<CounterNode>("exec_counter", None)
+                .is_err()
+        );
 
         // Faulted node idles until the executor-wide shutdown.
         let stop = executor.shutdown_handle();

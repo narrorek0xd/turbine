@@ -141,25 +141,22 @@ if let Some(event_id) = listener.timed_wait(Duration::from_millis(100))? {
 }
 ```
 
-### E. SQLite Database & Diesel ORM
-Synchronous, thread-safe SQLite database connection pooling, transactions, raw SQL, and type-safe Diesel ORM operations managed directly through `TurbineContext`.
+### E. Embedded Entity Store (feature `entitystore`)
+An optional, synchronous entity store whose on-disk format is compatible with JetBrains Xodus (Environment + `PersistentEntityStore`). Enable it with `--features entitystore`; see `docs/entitystore/`.
 
 ```rust
-use diesel::prelude::*;
-use turbine::prelude::*;
+use turbine::entitystore::{EntityStoreConfig, PersistentEntityStore};
 
-// Create in-memory or file-backed database
-let db = context.create_in_memory_database("state_db")?;
-
-// Create schema
-db.batch_execute("CREATE TABLE records (id INTEGER PRIMARY KEY, value DOUBLE NOT NULL);")?;
-
-// Perform queries or transactions with Diesel ORM
-db.transaction(|conn| {
-    // Type-safe Diesel queries or SQL operations
+let store = PersistentEntityStore::open("state_db", "persistentEntityStore", EntityStoreConfig::default())?;
+store.write(|tx| {
+    let mission = tx.new_entity("Mission")?;
+    mission.set("name", "Patrol north field")?;
+    mission.set("priority", 3i32)?;
     Ok(())
 })?;
 ```
+
+Nodes of one process share one store: `TurbineExecutor::new().with_entity_store(Arc::new(store))`, then `context.entity_store()?` in `TurbineNode::new`; `entitystore::node::GcNode` runs the garbage collector on the executor's schedule. `turbine_example_app` shows it with `--features entitystore`.
 
 ---
 
@@ -239,7 +236,7 @@ Turbine utilizes `iceoryx2` (Eclipse iceoryx v2 architecture), which features de
     │   │   ├── 02_request_response_service.rs
     │   │   ├── 03_parameters_and_events.rs
     │   │   ├── 04_turbine_node_lifecycle.rs
-    │   │   └── 05_sqlite_orm_database.rs
+    │   │   └── 06_executor_pubsub.rs
     │   ├── src/                    # Library implementation
     │   └── tests/                  # Integration test suite
     └── turbine_example_app/        # Cooperating multi-node robotics application

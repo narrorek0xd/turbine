@@ -4,10 +4,64 @@ version = "0.1.0"
 edition = "2024"
 description = "A ROS 2-inspired robotics and middleware framework powered by Eclipse iceoryx"
 
+[features]
+default = []
+# Native, on-disk compatible implementation of JetBrains Xodus (Environment +
+# PersistentEntityStore). See `docs/entitystore/`.
+entitystore = [
+    "dep:bytes",
+    "dep:smallvec",
+    "dep:xxhash-rust",
+    "dep:cesu8",
+    "dep:memmap2",
+    "dep:nix",
+    "dep:quick_cache",
+    "dep:arc-swap",
+    "dep:parking_lot",
+    "dep:crossbeam-channel",
+    "dep:moka",
+]
+# Rust -> Java compatibility tests that shell out to `tools/xodus-fixtures`
+# (requires a JDK). Off by default so the suite runs without Java.
+entitystore-java-compat = ["entitystore"]
+
 [dependencies]
 iceoryx2 = "0.9.3"
 log = "0.4"
 thiserror = "2.0.20"
-diesel = { version = "2.2", features = ["sqlite", "r2d2"] }
-diesel_migrations = { version = "2.2", features = ["sqlite"] }
 simple_logger = { version = "5.0", features = ["threads"] }
+
+# --- optional, enabled only by the `entitystore` feature ---
+bytes = { version = "1.12", optional = true }
+smallvec = { version = "1.15", optional = true, features = ["union", "const_generics"] }
+xxhash-rust = { version = "0.8.21", optional = true, features = ["xxh64"] }
+cesu8 = { version = "1.1", optional = true }
+memmap2 = { version = "0.9.12", optional = true }
+quick_cache = { version = "0.7", optional = true }
+arc-swap = { version = "1.9", optional = true }
+parking_lot = { version = "0.12", optional = true }
+crossbeam-channel = { version = "0.5.17", optional = true }
+moka = { version = "0.12.16", optional = true, features = ["sync"] }
+
+[target.'cfg(unix)'.dependencies]
+nix = { version = "0.32", optional = true, features = ["fs"] }
+
+[dev-dependencies]
+tempfile = "3.27"
+proptest = "1.12"
+pretty_assertions = "1.4"
+serde_json = "1"
+sha2 = "0.10"
+criterion = { version = "0.8", default-features = false, features = ["cargo_bench_support"] }
+
+[[example]]
+name = "entitystore"
+required-features = ["entitystore"]
+
+[[bench]]
+name = "entitystore"
+harness = false
+required-features = ["entitystore"]
+
+[package.metadata.docs.rs]
+all-features = true

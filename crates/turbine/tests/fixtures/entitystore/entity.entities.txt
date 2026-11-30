@@ -1,0 +1,57 @@
+type Drone id=1 count=1
+entity 1-1
+  prop battery_pct double:4045000000000000
+  prop callsign string:"Owl-2"
+  link current 0-1
+  blob log size=70000 sha256=de843e7116c2e58f54f11f2384c727981a6dcc3d3ff1835a08f81c0f06a833b2
+type Mission id=0 count=3
+entity 0-0
+  prop code short:-12
+  prop created_at long:1760000000000
+  prop inf double:fff0000000000000
+  prop level byte:7
+  prop name string:"Patrol north field"
+  prop nan double:7ff8000000000000
+  prop note string:"Za\u017c\u00f3\u0142\u0107 \ud83d\ude81 a\u0000b MiXeD"
+  prop priority int:5
+  prop slots set[int:-1,int:3,int:5]
+  prop tags set[string:"b",string:"z"]
+  prop weight float:3fa00000
+  prop zero double:8000000000000000
+  link assigned 1-0
+  link waypoints 2-0
+  link waypoints 2-1
+  link waypoints 2-2
+  blob edge size=10000 sha256=a7f85aa599cbdba58b83a115b50f38eb3b836d3ffddc36bdc5b3b4ffbe60ca36
+  blob empty size=0 sha256=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+  blob file size=20000 sha256=facf09ab86c25fb7e8fb5533bab9e2418f1da047cf3db8a6d181a1db99cff674
+  blob text size=18 sha256=200c98835b989819ab6eac21ac0a21dc68bc4fae871b3087612b2d78102b8535
+entity 0-1
+  prop name string:"Survey east"
+  prop priority int:1
+  link waypoints 2-3
+  link waypoints 2-4
+  link waypoints 2-5
+entity 0-2
+  prop name string:"patrol NORTH field"
+  prop priority int:3
+  link assigned 1-0
+type Waypoint id=2 count=5
+entity 2-0
+  prop lat double:404a1d70a3d70a3d
+  prop lon double:4035028f5c28f5c3
+  prop seq int:0
+entity 2-1
+  prop lat double:404a1eb851eb851e
+  prop lon double:4035051eb851eb86
+  prop seq int:1
+entity 2-2
+  prop lat double:404a200000000000
+  prop lon double:403507ae147ae148
+  prop seq int:2
+entity 2-3
+  prop lat double:404a2147ae147ae1
+  prop lon double:40350a3d70a3d70b
+  prop seq int:3
+entity 2-5
+  prop seq int:9

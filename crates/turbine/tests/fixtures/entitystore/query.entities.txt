@@ -1,0 +1,1218 @@
+type Drone id=0 count=24
+entity 0-0
+  prop active bool:true
+  prop battery_pct double:4059000000000000
+  prop callsign string:"hawk-0"
+  prop serial long:-5000000
+  prop tags set[string:"b",string:"beta"]
+  prop weight float:c0880000
+  blob dump size=12000 sha256=61e7223ff950909d3aa8243054d7783ddd742b1b393c07c0b6edf6971fe10b55
+  blob log size=50 sha256=d38b8e00614d839ada96411a04b088989d468934fb53a9efe7b1ab920c936c3f
+entity 0-1
+  prop active bool:true
+  prop battery_pct double:3feccccccccccccd
+  prop callsign string:"HAWK-1"
+  prop model int:1
+  prop serial long:-3999997
+  prop tags set[string:"b",string:"delta"]
+  prop weight float:418c0000
+entity 0-2
+  prop battery_pct double:4055b9999999999a
+  prop callsign string:"hawk-2"
+  prop model int:3
+  prop serial long:-2999994
+  prop tags set[string:"delta"]
+  prop weight float:40c00000
+entity 0-4
+  prop active bool:true
+  prop battery_pct double:40564ccccccccccd
+  prop callsign string:"HAWK-4"
+  prop model int:2
+  prop serial long:-999988
+  prop tags set[string:"delta",string:"GAMMA"]
+  prop weight float:41880000
+  blob log size=54 sha256=b544e0b705c5720e71da72b006acafa96c9c8fad9850a5c69e6c756efcc45708
+entity 0-5
+  prop battery_pct double:4049333333333333
+  prop callsign string:"HAWK-5"
+  prop serial long:15
+  prop tags set[string:"Alpha",string:"beta"]
+  prop weight float:41940000
+entity 0-6
+  prop battery_pct double:c040a66666666666
+  prop callsign string:"Owl-6"
+  prop model int:1
+  prop serial long:1000018
+  prop tags set[string:"Alpha",string:"beta",string:"GAMMA"]
+  prop weight float:41280000
+entity 0-7
+  prop battery_pct double:4053666666666666
+  prop callsign string:"HAWK-7"
+  prop model int:3
+  prop serial long:2000021
+  prop weight float:417c0000
+entity 0-8
+  prop battery_pct double:bff4cccccccccccd
+  prop callsign string:"Kite-8"
+  prop model int:3
+  prop serial long:3000024
+  prop tags set[string:"Alpha"]
+  prop weight float:41680000
+  blob log size=58 sha256=cc5e3a4e4628071a2674827d38c907a6b9aa698b80330106b914c08887bf6d36
+entity 0-9
+  prop battery_pct double:404919999999999a
+  prop callsign string:"Owl-9"
+  prop model int:0
+  prop serial long:4000027
+  prop weight float:41860000
+  blob dump size=12000 sha256=d2d5f70f9e06143762aec124baa7089e72dd370abbb84401e6897474c01fef62
+entity 0-10
+  prop callsign string:"Kite-10"
+  prop serial long:5000030
+  prop weight float:40800000
+entity 0-11
+  prop active bool:true
+  prop battery_pct double:4062633333333333
+  prop callsign string:"Owl-11"
+  prop model int:3
+  prop serial long:6000033
+  prop tags set[string:"Alpha",string:"b"]
+  prop weight float:40f00000
+entity 0-12
+  prop battery_pct double:c03e99999999999a
+  prop callsign string:"Kite-12"
+  prop model int:1
+  prop serial long:7000036
+  prop tags set[string:"b",string:"delta"]
+  prop weight float:41580000
+  blob log size=62 sha256=84470935288239d0b07b96ec59e3084f6d8252b82335cc93d27f36440ff1a068
+entity 0-13
+  prop active bool:true
+  prop battery_pct double:4050a66666666666
+  prop callsign string:"HAWK-13"
+  prop model int:0
+  prop serial long:8000039
+  prop weight float:c0a00000
+entity 0-14
+  prop battery_pct double:4056066666666666
+  prop callsign string:"Kite-14"
+  prop model int:1
+  prop serial long:9000042
+  prop weight float:bf800000
+entity 0-15
+  prop battery_pct double:4039000000000000
+  prop callsign string:"hawk-15"
+  prop serial long:10000045
+  prop tags set[string:"Alpha",string:"b"]
+  prop weight float:3fa00000
+entity 0-16
+  prop active bool:true
+  prop battery_pct double:40590ccccccccccd
+  prop callsign string:"Kite-16"
+  prop model int:1
+  prop serial long:11000048
+  prop weight float:419c0000
+  blob log size=66 sha256=bdddd24ddb7bb6501b47189acbf8001d928338e5eeb9a227f555c0ad1de33bf0
+entity 0-18
+  prop active bool:true
+  prop battery_pct double:4060c33333333333
+  prop callsign string:"raven-18"
+  prop model int:3
+  prop serial long:13000054
+  prop weight float:c0880000
+  blob dump size=12000 sha256=71554bcdd76164f24a584bbe859af1dd33ac6ae7fed812b2ad20cea7a655c802
+entity 0-19
+  prop battery_pct double:c040d9999999999a
+  prop callsign string:"hawk-19"
+  prop model int:1
+  prop serial long:14000057
+  prop tags set[string:"Alpha"]
+  prop weight float:41860000
+entity 0-20
+  prop active bool:true
+  prop battery_pct double:405ee66666666666
+  prop callsign string:"HAWK-20"
+  prop serial long:15000060
+  prop weight float:c0400000
+  blob log size=70 sha256=1a60f282a681f27c120bd1562a1c327166f8f8b036a61638dda5d799b0af1372
+entity 0-21
+  prop active bool:true
+  prop battery_pct double:4061533333333333
+  prop callsign string:"Kite-21"
+  prop model int:3
+  prop serial long:16000063
+  prop tags set[string:"GAMMA"]
+  prop weight float:410c0000
+entity 0-22
+  prop battery_pct double:40626ccccccccccd
+  prop callsign string:"HAWK-22"
+  prop model int:2
+  prop serial long:17000066
+  prop weight float:41640000
+entity 0-23
+  prop active bool:true
+  prop battery_pct double:404f99999999999a
+  prop callsign string:"Owl-23"
+  prop model int:3
+  prop serial long:18000069
+  prop tags set[string:"delta"]
+  prop weight float:40c00000
+entity 0-24
+  prop active bool:true
+  prop callsign string:"Kite-24"
+  prop model int:0
+  prop serial long:19000072
+  prop tags set[string:"b",string:"beta",string:"GAMMA"]
+  prop weight float:40c00000
+  blob log size=74 sha256=cdb26724dd32ed1e48338795bfa8df6730ae12522cbfe7c2f5320a7597d44497
+entity 0-25
+  prop battery_pct double:404bc00000000000
+  prop callsign string:"NEW-25"
+type Mission id=1 count=38
+entity 1-0
+  prop code short:-19668
+  prop created_at long:1760014656000
+  prop level byte:67
+  prop name string:"Survey east 0"
+  prop priority int:4
+  prop ratio double:8000000000000000
+  prop slots set[int:-5,int:7]
+  link assigned 0-22
+  link leader 0-20
+  link waypoints 2-0
+  link waypoints 2-1
+  link waypoints 2-2
+entity 1-1
+  prop code short:-31551
+  prop created_at long:1760014971000
+  prop level byte:114
+  prop name string:"Survey east 1"
+  prop ratio double:0000000000000000
+  prop slots set[int:-7]
+  link assigned 0-19
+  link assigned 0-8
+  link waypoints 2-3
+  link waypoints 2-4
+  link waypoints 2-5
+entity 1-2
+  prop code short:-22784
+  prop created_at long:1760054440000
+  prop level byte:-4
+  prop name string:"Delivery \ud83d\ude81 2"
+  prop priority int:1
+  prop ratio double:c027000000000000
+  prop slots set[int:-1,int:7]
+  link assigned 0-14
+  link waypoints 2-6
+  link waypoints 2-7
+  link waypoints 2-8
+entity 1-3
+  prop code short:26595
+  prop created_at long:1760094840000
+  prop level byte:24
+  prop name string:"Patrol north 3"
+  prop priority int:5
+  prop ratio double:4022c00000000000
+  prop slots set[int:-2]
+  link assigned 0-8
+  link leader 0-5
+  link waypoints 2-10
+  link waypoints 2-11
+  link waypoints 2-9
+entity 1-4
+  prop code short:-5283
+  prop created_at long:1760069531000
+  prop level byte:-101
+  prop name string:"Survey east 4"
+  prop priority int:0
+  prop ratio double:c019800000000000
+  prop slots set[int:-9,int:2,int:6]
+  link waypoints 2-12
+  link waypoints 2-13
+  link waypoints 2-14
+entity 1-6
+  prop code short:-8378
+  prop created_at long:1760012769000
+  prop level byte:41
+  prop name string:"Survey east 0"
+  prop priority int:5
+  prop ratio double:c01a800000000000
+  prop slots set[int:-7,int:2]
+  link assigned 0-11
+  link leader 0-4
+  link waypoints 2-18
+  link waypoints 2-19
+  link waypoints 2-20
+entity 1-7
+  prop code short:-7883
+  prop created_at long:1760091776000
+  prop level byte:-25
+  prop name string:"Patrol north 1"
+  prop ratio double:7ff8000000000000
+  prop slots set[int:-3]
+  link assigned 0-4
+  link waypoints 2-21
+  link waypoints 2-22
+  link waypoints 2-23
+entity 1-8
+  prop code short:-27954
+  prop created_at long:1760097705000
+  prop level byte:-27
+  prop name string:"Alpha 2"
+  prop priority int:3
+  prop ratio double:400a000000000000
+  prop slots set[int:-10,int:0]
+  link assigned 0-0
+  link assigned 0-10
+  link assigned 0-6
+  link waypoints 2-24
+  link waypoints 2-25
+  link waypoints 2-26
+entity 1-9
+  prop code short:-2387
+  prop created_at long:1760008231000
+  prop level byte:66
+  prop name string:"patrol NORTH 3"
+  prop priority int:5
+  prop ratio double:c024800000000000
+  link assigned 0-6
+  link assigned 0-7
+  link leader 0-24
+  link waypoints 2-27
+  link waypoints 2-28
+  link waypoints 2-29
+entity 1-10
+  prop code short:9397
+  prop created_at long:1760024833000
+  prop level byte:-119
+  prop name string:"patrol NORTH 4"
+  prop priority int:2
+  prop ratio double:8000000000000000
+  link assigned 0-1
+  link waypoints 2-30
+  link waypoints 2-31
+  link waypoints 2-32
+entity 1-11
+  prop code short:-31262
+  prop created_at long:1760037248000
+  prop level byte:-23
+  prop name string:"Patrol north 5"
+  prop priority int:1
+  prop ratio double:0000000000000000
+  prop slots set[int:-4,int:3,int:6]
+  link assigned 0-1
+  link waypoints 2-33
+  link waypoints 2-34
+  link waypoints 2-35
+entity 1-12
+  prop code short:1788
+  prop created_at long:1760032135000
+  prop level byte:-75
+  prop name string:"Survey east 0"
+  prop priority int:3
+  prop ratio double:4023800000000000
+  link assigned 0-9
+  link leader 0-12
+  link waypoints 2-36
+  link waypoints 2-37
+  link waypoints 2-38
+entity 1-13
+  prop code short:25111
+  prop created_at long:1760025924000
+  prop level byte:12
+  prop name string:"Delivery \ud83d\ude81 1"
+  prop priority int:5
+  prop ratio double:7ff0000000000000
+  link assigned 0-1
+  link assigned 0-16
+  link waypoints 2-39
+  link waypoints 2-40
+  link waypoints 2-41
+entity 1-14
+  prop code short:-2672
+  prop created_at long:1760024794000
+  prop level byte:5
+  prop name string:"Delivery \ud83d\ude81 2"
+  prop priority int:1
+  prop ratio double:c028800000000000
+  prop slots set[int:-9,int:-1,int:9]
+  link assigned 0-8
+  link waypoints 2-42
+  link waypoints 2-43
+  link waypoints 2-44
+entity 1-15
+  prop code short:-396
+  prop created_at long:1760025242000
+  prop level byte:99
+  prop name string:"Alpha 3"
+  prop ratio double:c01e800000000000
+  prop slots set[int:-9,int:-1]
+  link assigned 0-15
+  link leader 0-16
+  link waypoints 2-45
+  link waypoints 2-46
+  link waypoints 2-47
+entity 1-16
+  prop code short:5340
+  prop created_at long:1760030126000
+  prop level byte:24
+  prop name string:"patrol NORTH 4"
+  prop priority int:0
+  prop ratio double:401b800000000000
+  prop slots set[int:-1,int:4]
+  link assigned 0-2
+  link assigned 0-24
+  link waypoints 2-48
+  link waypoints 2-49
+  link waypoints 2-50
+entity 1-17
+  prop code short:-26804
+  prop created_at long:1760036838000
+  prop level byte:9
+  prop name string:"alpha 5"
+  prop priority int:2
+  prop ratio double:fff0000000000000
+  link assigned 0-13
+  link assigned 0-20
+  link assigned 0-23
+  link waypoints 2-51
+  link waypoints 2-52
+  link waypoints 2-53
+entity 1-18
+  prop code short:18918
+  prop created_at long:1760014399000
+  prop level byte:21
+  prop name string:"survey 0"
+  prop priority int:2
+  prop ratio double:4002000000000000
+  prop slots set[int:3]
+  link assigned 0-17
+  link leader 0-24
+  link waypoints 2-54
+  link waypoints 2-55
+  link waypoints 2-56
+entity 1-19
+  prop code short:12812
+  prop created_at long:1760071037000
+  prop level byte:36
+  prop name string:"Alpha 1"
+  prop priority int:0
+  prop ratio double:c005000000000000
+  link assigned 0-10
+  link assigned 0-21
+  link waypoints 2-57
+  link waypoints 2-58
+  link waypoints 2-59
+entity 1-20
+  prop code short:16136
+  prop created_at long:1760094671000
+  prop level byte:52
+  prop name string:"Delivery \ud83d\ude81 2"
+  prop priority int:1
+  prop ratio double:8000000000000000
+  prop slots set[int:-5]
+  link waypoints 2-60
+  link waypoints 2-61
+  link waypoints 2-62
+entity 1-21
+  prop code short:-6174
+  prop created_at long:1760017572000
+  prop level byte:-27
+  prop name string:"Za\u017c\u00f3\u0142\u0107 3"
+  prop priority int:5
+  prop ratio double:0000000000000000
+  prop slots set[int:-7,int:-4,int:-1]
+  link assigned 0-24
+  link assigned 0-3
+  link leader 0-11
+  link waypoints 2-63
+  link waypoints 2-64
+  link waypoints 2-65
+entity 1-23
+  prop code short:10342
+  prop created_at long:1760031282000
+  prop level byte:-90
+  prop name string:"Survey east 5"
+  prop ratio double:4015000000000000
+  prop slots set[int:7]
+  link assigned 0-24
+  link waypoints 2-69
+  link waypoints 2-70
+  link waypoints 2-71
+entity 1-24
+  prop code short:-26212
+  prop created_at long:1760098236000
+  prop level byte:78
+  prop name string:"survey 0"
+  prop priority int:0
+  prop ratio double:401c000000000000
+  prop slots set[int:1]
+  link assigned 0-20
+  link assigned 0-23
+  link leader 0-13
+  link waypoints 2-72
+  link waypoints 2-73
+  link waypoints 2-74
+entity 1-25
+  prop code short:-25188
+  prop created_at long:1760054973000
+  prop level byte:-94
+  prop name string:"alpha 1"
+  prop priority int:3
+  prop ratio double:c00e000000000000
+  prop slots set[int:1]
+  link assigned 0-13
+  link assigned 0-15
+  link assigned 0-6
+  link waypoints 2-75
+  link waypoints 2-76
+  link waypoints 2-77
+entity 1-26
+  prop code short:30379
+  prop created_at long:1760018003000
+  prop level byte:-28
+  prop name string:"Survey east 2"
+  prop priority int:0
+  prop ratio double:3fc0000000000000
+  link assigned 0-22
+  link assigned 0-7
+  link waypoints 2-78
+  link waypoints 2-79
+  link waypoints 2-80
+entity 1-27
+  prop code short:-9693
+  prop created_at long:1760060206000
+  prop level byte:122
+  prop name string:"Patrol north 3"
+  prop priority int:5
+  prop ratio double:c01c800000000000
+  link assigned 0-18
+  link assigned 0-20
+  link assigned 0-23
+  link leader 0-1
+  link waypoints 2-81
+  link waypoints 2-82
+  link waypoints 2-83
+entity 1-28
+  prop code short:17628
+  prop created_at long:1760078498000
+  prop level byte:49
+  prop name string:"alpha 4"
+  prop priority int:3
+  prop ratio double:bff4000000000000
+  prop slots set[int:-7,int:3,int:6]
+  link assigned 0-12
+  link assigned 0-18
+  link assigned 0-7
+  link waypoints 2-84
+  link waypoints 2-85
+  link waypoints 2-86
+entity 1-29
+  prop code short:31765
+  prop created_at long:1760053114000
+  prop level byte:-2
+  prop name string:"Delivery \ud83d\ude81 5"
+  prop priority int:1
+  prop ratio double:c021800000000000
+  link assigned 0-12
+  link assigned 0-21
+  link assigned 0-22
+  link waypoints 2-87
+  link waypoints 2-88
+  link waypoints 2-89
+entity 1-30
+  prop code short:-19889
+  prop created_at long:1760026638000
+  prop level byte:-110
+  prop name string:"Alpha 0"
+  prop priority int:4
+  prop ratio double:8000000000000000
+  prop slots set[int:4]
+  link leader 0-22
+  link waypoints 2-90
+  link waypoints 2-91
+  link waypoints 2-92
+entity 1-31
+  prop code short:12607
+  prop created_at long:1760011658000
+  prop level byte:14
+  prop name string:"Za\u017c\u00f3\u0142\u0107 1"
+  prop ratio double:0000000000000000
+  link assigned 0-14
+  link assigned 0-16
+  link assigned 0-20
+  link waypoints 2-93
+  link waypoints 2-94
+  link waypoints 2-95
+entity 1-32
+  prop code short:27722
+  prop created_at long:1760087412000
+  prop level byte:50
+  prop name string:"Delivery \ud83d\ude81 2"
+  prop priority int:5
+  prop ratio double:4025400000000000
+  prop slots set[int:-7,int:9]
+  link waypoints 2-96
+  link waypoints 2-97
+  link waypoints 2-98
+entity 1-33
+  prop code short:-18836
+  prop created_at long:1760099095000
+  prop level byte:-90
+  prop name string:"Alpha 3"
+  prop priority int:5
+  prop ratio double:4024800000000000
+  link leader 0-20
+  link waypoints 2-100
+  link waypoints 2-101
+  link waypoints 2-99
+entity 1-34
+  prop code short:-9450
+  prop created_at long:1760010787000
+  prop level byte:-10
+  prop name string:"Delivery \ud83d\ude81 4"
+  prop priority int:3
+  prop ratio double:c025400000000000
+  prop slots set[int:-8,int:4]
+  link waypoints 2-102
+  link waypoints 2-103
+  link waypoints 2-104
+entity 1-35
+  prop code short:27079
+  prop created_at long:1760051920000
+  prop level byte:-67
+  prop name string:"survey 5"
+  prop priority int:3
+  prop ratio double:3ff6000000000000
+  prop slots set[int:-3]
+  link assigned 0-7
+  link waypoints 2-105
+  link waypoints 2-106
+  link waypoints 2-107
+entity 1-36
+  prop code short:-22523
+  prop created_at long:1760005267000
+  prop level byte:103
+  prop name string:"Patrol north 0"
+  prop priority int:5
+  prop ratio double:4017000000000000
+  prop slots set[int:-6,int:4,int:8]
+  link assigned 0-14
+  link assigned 0-5
+  link leader 0-16
+  link waypoints 2-108
+  link waypoints 2-109
+  link waypoints 2-110
+entity 1-37
+  prop code short:-31088
+  prop created_at long:1760013536000
+  prop level byte:108
+  prop name string:"Alpha 1"
+  prop priority int:2
+  prop ratio double:4025800000000000
+  prop slots set[int:3]
+  link assigned 0-16
+  link waypoints 2-111
+  link waypoints 2-112
+  link waypoints 2-113
+entity 1-38
+  prop code short:-24838
+  prop created_at long:1760007908000
+  prop level byte:-126
+  prop name string:"alpha 2"
+  prop priority int:2
+  prop ratio double:c025c00000000000
+  link assigned 0-15
+  link assigned 0-19
+  link assigned 0-5
+  link waypoints 2-114
+  link waypoints 2-115
+  link waypoints 2-116
+entity 1-39
+  prop code short:-6220
+  prop created_at long:1760093188000
+  prop level byte:-113
+  prop name string:"Alpha 3"
+  prop ratio double:bfd0000000000000
+  prop slots set[int:-10,int:-3]
+  link assigned 0-20
+  link leader 0-20
+  link waypoints 2-117
+  link waypoints 2-118
+  link waypoints 2-119
+type Waypoint id=2 count=115
+entity 2-0
+  prop label string:"WP-0"
+  prop lat double:404a5b020c49ba5e
+  prop seq int:0
+  link mission 1-0
+entity 2-1
+  prop label string:"WP-1"
+  prop lat double:404a7d0e56041893
+  prop seq int:1
+  link mission 1-0
+entity 2-2
+  prop label string:"WP-2"
+  prop lat double:404a4374bc6a7efa
+  prop seq int:2
+  link mission 1-0
+entity 2-3
+  prop label string:"WP-3"
+  prop lat double:404a7ba5e353f7cf
+  prop seq int:3
+  link mission 1-1
+entity 2-4
+  prop label string:"WP-4"
+  prop lat double:404a7e76c8b43958
+  prop seq int:4
+  link mission 1-1
+entity 2-5
+  prop label string:"WP-5"
+  prop lat double:404a253f7ced9168
+  prop seq int:5
+  link mission 1-1
+entity 2-6
+  prop label string:"WP-6"
+  prop lat double:404a63b645a1cac1
+  prop seq int:6
+  link mission 1-2
+entity 2-7
+  prop label string:"WP-7"
+  prop lat double:404a4f3b645a1cac
+  prop seq int:7
+  link mission 1-2
+entity 2-8
+  prop label string:"WP-8"
+  prop lat double:404a05a1cac08312
+  prop seq int:8
+  link mission 1-2
+entity 2-9
+  prop label string:"WP-9"
+  prop lat double:404a7083126e978d
+  prop seq int:9
+  link mission 1-3
+entity 2-15
+  prop label string:"WP-15"
+  prop lat double:404a71cac083126f
+  prop seq int:5
+  link mission 1-5
+entity 2-16
+  prop label string:"WP-16"
+  prop lat double:404a7ed916872b02
+  prop seq int:6
+  link mission 1-5
+entity 2-17
+  prop label string:"WP-17"
+  prop lat double:404a6126e978d4fe
+  prop seq int:7
+  link mission 1-5
+entity 2-18
+  prop label string:"WP-18"
+  prop lat double:404a71a9fbe76c8b
+  prop seq int:8
+  link mission 1-6
+entity 2-19
+  prop label string:"WP-19"
+  prop lat double:404a36e978d4fdf4
+  prop seq int:9
+  link mission 1-6
+entity 2-20
+  prop label string:"WP-20"
+  prop lat double:404a45a1cac08312
+  prop seq int:99
+  link mission 1-6
+entity 2-21
+  prop label string:"WP-21"
+  prop lat double:404a5e353f7ced91
+  prop seq int:1
+  link mission 1-7
+entity 2-22
+  prop label string:"WP-22"
+  prop lat double:404a7bc6a7ef9db2
+  prop seq int:2
+  link mission 1-7
+entity 2-23
+  prop label string:"WP-23"
+  prop lat double:404a0c28f5c28f5c
+  prop seq int:3
+  link mission 1-7
+entity 2-24
+  prop label string:"WP-24"
+  prop lat double:404a4ae147ae147b
+  prop seq int:4
+  link mission 1-8
+entity 2-25
+  prop label string:"WP-25"
+  prop lat double:404a7c083126e979
+  prop seq int:5
+  link mission 1-8
+entity 2-26
+  prop label string:"WP-26"
+  prop lat double:404a2083126e978d
+  prop seq int:6
+  link mission 1-8
+entity 2-27
+  prop label string:"WP-27"
+  prop lat double:404a7a7ef9db22d1
+  prop seq int:7
+  link mission 1-9
+entity 2-28
+  prop label string:"WP-28"
+  prop lat double:404a449ba5e353f8
+  prop seq int:8
+  link mission 1-9
+entity 2-29
+  prop label string:"WP-29"
+  prop lat double:404a7fdf3b645a1d
+  prop seq int:9
+  link mission 1-9
+entity 2-30
+  prop label string:"WP-30"
+  prop lat double:404a6916872b020c
+  prop seq int:0
+  link mission 1-10
+entity 2-31
+  prop label string:"WP-31"
+  prop lat double:404a0851eb851eb8
+  prop seq int:1
+  link mission 1-10
+entity 2-32
+  prop label string:"WP-32"
+  prop lat double:404a1f7ced916873
+  prop seq int:2
+  link mission 1-10
+entity 2-33
+  prop label string:"WP-33"
+  prop lat double:404a6b851eb851ec
+  prop seq int:3
+  link mission 1-11
+entity 2-34
+  prop label string:"WP-34"
+  prop lat double:404a766666666666
+  prop seq int:4
+  link mission 1-11
+entity 2-35
+  prop label string:"WP-35"
+  prop lat double:404a58d4fdf3b646
+  prop seq int:5
+  link mission 1-11
+entity 2-36
+  prop label string:"WP-36"
+  prop lat double:404a674bc6a7ef9e
+  prop seq int:6
+  link mission 1-12
+entity 2-37
+  prop label string:"WP-37"
+  prop lat double:404a6c28f5c28f5c
+  prop seq int:7
+  link mission 1-12
+entity 2-38
+  prop label string:"WP-38"
+  prop lat double:404a645a1cac0831
+  prop seq int:8
+  link mission 1-12
+entity 2-39
+  prop label string:"WP-39"
+  prop lat double:404a0f7ced916873
+  prop seq int:9
+  link mission 1-13
+entity 2-40
+  prop label string:"WP-40"
+  prop lat double:404a3353f7ced917
+  prop seq int:0
+  link mission 1-13
+entity 2-41
+  prop label string:"WP-41"
+  prop lat double:404a61cac083126f
+  prop seq int:1
+  link mission 1-13
+entity 2-42
+  prop label string:"WP-42"
+  prop lat double:404a1c083126e979
+  prop seq int:2
+  link mission 1-14
+entity 2-43
+  prop label string:"WP-43"
+  prop lat double:404a2bc6a7ef9db2
+  prop seq int:3
+  link mission 1-14
+entity 2-44
+  prop label string:"WP-44"
+  prop lat double:404a553f7ced9168
+  prop seq int:4
+  link mission 1-14
+entity 2-45
+  prop label string:"WP-45"
+  prop lat double:404a145a1cac0831
+  prop seq int:5
+  link mission 1-15
+entity 2-46
+  prop label string:"WP-46"
+  prop lat double:404a47ef9db22d0e
+  prop seq int:6
+  link mission 1-15
+entity 2-47
+  prop label string:"WP-47"
+  prop lat double:404a216872b020c5
+  prop seq int:7
+  link mission 1-15
+entity 2-48
+  prop label string:"WP-48"
+  prop lat double:404a79db22d0e560
+  prop seq int:8
+  link mission 1-16
+entity 2-49
+  prop label string:"WP-49"
+  prop lat double:404a5fbe76c8b439
+  prop seq int:9
+  link mission 1-16
+entity 2-50
+  prop label string:"WP-50"
+  prop lat double:404a376c8b439581
+  prop seq int:0
+  link mission 1-16
+entity 2-51
+  prop label string:"WP-51"
+  prop lat double:404a433333333333
+  prop seq int:1
+  link mission 1-17
+entity 2-52
+  prop label string:"WP-52"
+  prop lat double:404a300000000000
+  prop seq int:2
+  link mission 1-17
+entity 2-53
+  prop label string:"WP-53"
+  prop lat double:404a410624dd2f1b
+  prop seq int:3
+  link mission 1-17
+entity 2-54
+  prop label string:"WP-54"
+  prop lat double:404a68b439581062
+  prop seq int:4
+  link mission 1-18
+entity 2-55
+  prop label string:"WP-55"
+  prop lat double:404a783126e978d5
+  prop seq int:5
+  link mission 1-18
+entity 2-56
+  prop label string:"WP-56"
+  prop lat double:404a46c8b4395810
+  prop seq int:6
+  link mission 1-18
+entity 2-57
+  prop label string:"WP-57"
+  prop lat double:404a2c6a7ef9db23
+  prop seq int:7
+  link mission 1-19
+entity 2-58
+  prop label string:"WP-58"
+  prop lat double:404a126e978d4fdf
+  prop seq int:8
+  link mission 1-19
+entity 2-59
+  prop label string:"WP-59"
+  prop lat double:404a42d0e5604189
+  prop seq int:9
+  link mission 1-19
+entity 2-60
+  prop label string:"WP-60"
+  prop lat double:404a21eb851eb852
+  prop seq int:0
+  link mission 1-20
+entity 2-61
+  prop label string:"WP-61"
+  prop lat double:404a245a1cac0831
+  prop seq int:1
+  link mission 1-20
+entity 2-62
+  prop label string:"WP-62"
+  prop lat double:404a73d70a3d70a4
+  prop seq int:2
+  link mission 1-20
+entity 2-63
+  prop label string:"WP-63"
+  prop lat double:404a39374bc6a7f0
+  prop seq int:3
+  link mission 1-21
+entity 2-64
+  prop label string:"WP-64"
+  prop lat double:404a72d0e5604189
+  prop seq int:4
+  link mission 1-21
+entity 2-65
+  prop label string:"WP-65"
+  prop lat double:404a49374bc6a7f0
+  prop seq int:5
+  link mission 1-21
+entity 2-66
+  prop label string:"WP-66"
+  prop lat double:404a45c28f5c28f6
+  prop seq int:6
+  link mission 1-22
+entity 2-67
+  prop label string:"WP-67"
+  prop lat double:404a5f9db22d0e56
+  prop seq int:7
+  link mission 1-22
+entity 2-68
+  prop label string:"WP-68"
+  prop lat double:404a2c8b43958106
+  prop seq int:8
+  link mission 1-22
+entity 2-69
+  prop label string:"WP-69"
+  prop lat double:404a695810624dd3
+  prop seq int:9
+  link mission 1-23
+entity 2-70
+  prop label string:"WP-70"
+  prop lat double:404a0ba5e353f7cf
+  prop seq int:0
+  link mission 1-23
+entity 2-71
+  prop label string:"WP-71"
+  prop lat double:404a624dd2f1a9fc
+  prop seq int:1
+  link mission 1-23
+entity 2-72
+  prop label string:"WP-72"
+  prop lat double:404a03126e978d50
+  prop seq int:2
+  link mission 1-24
+entity 2-73
+  prop label string:"WP-73"
+  prop lat double:404a053f7ced9168
+  prop seq int:3
+  link mission 1-24
+entity 2-74
+  prop label string:"WP-74"
+  prop lat double:404a083126e978d5
+  prop seq int:4
+  link mission 1-24
+entity 2-75
+  prop label string:"WP-75"
+  prop lat double:404a08f5c28f5c29
+  prop seq int:5
+  link mission 1-25
+entity 2-76
+  prop label string:"WP-76"
+  prop lat double:404a78f5c28f5c29
+  prop seq int:6
+  link mission 1-25
+entity 2-77
+  prop label string:"WP-77"
+  prop lat double:404a5c28f5c28f5c
+  prop seq int:7
+  link mission 1-25
+entity 2-78
+  prop label string:"WP-78"
+  prop lat double:404a7a7ef9db22d1
+  prop seq int:8
+  link mission 1-26
+entity 2-79
+  prop label string:"WP-79"
+  prop lat double:404a6604189374bc
+  prop seq int:9
+  link mission 1-26
+entity 2-80
+  prop label string:"WP-80"
+  prop lat double:404a4e353f7ced91
+  prop seq int:0
+  link mission 1-26
+entity 2-81
+  prop label string:"WP-81"
+  prop lat double:404a6ccccccccccd
+  prop seq int:1
+  link mission 1-27
+entity 2-82
+  prop label string:"WP-82"
+  prop lat double:404a522d0e560419
+  prop seq int:2
+  link mission 1-27
+entity 2-83
+  prop label string:"WP-83"
+  prop lat double:404a2ced916872b0
+  prop seq int:3
+  link mission 1-27
+entity 2-84
+  prop label string:"WP-84"
+  prop lat double:404a200000000000
+  prop seq int:4
+  link mission 1-28
+entity 2-85
+  prop label string:"WP-85"
+  prop lat double:404a26872b020c4a
+  prop seq int:5
+  link mission 1-28
+entity 2-86
+  prop label string:"WP-86"
+  prop lat double:404a600000000000
+  prop seq int:6
+  link mission 1-28
+entity 2-87
+  prop label string:"WP-87"
+  prop lat double:404a09374bc6a7f0
+  prop seq int:7
+  link mission 1-29
+entity 2-88
+  prop label string:"WP-88"
+  prop lat double:404a35810624dd2f
+  prop seq int:8
+  link mission 1-29
+entity 2-89
+  prop label string:"WP-89"
+  prop lat double:404a34189374bc6a
+  prop seq int:9
+  link mission 1-29
+entity 2-90
+  prop label string:"WP-90"
+  prop lat double:404a651eb851eb85
+  prop seq int:0
+  link mission 1-30
+entity 2-91
+  prop label string:"WP-91"
+  prop lat double:404a69fbe76c8b44
+  prop seq int:1
+  link mission 1-30
+entity 2-92
+  prop label string:"WP-92"
+  prop lat double:404a0cac083126e9
+  prop seq int:2
+  link mission 1-30
+entity 2-93
+  prop label string:"WP-93"
+  prop lat double:404a474bc6a7ef9e
+  prop seq int:3
+  link mission 1-31
+entity 2-94
+  prop label string:"WP-94"
+  prop lat double:404a749ba5e353f8
+  prop seq int:4
+  link mission 1-31
+entity 2-95
+  prop label string:"WP-95"
+  prop lat double:404a28d4fdf3b646
+  prop seq int:5
+  link mission 1-31
+entity 2-96
+  prop label string:"WP-96"
+  prop lat double:404a3b22d0e56042
+  prop seq int:6
+  link mission 1-32
+entity 2-97
+  prop label string:"WP-97"
+  prop lat double:404a78f5c28f5c29
+  prop seq int:7
+  link mission 1-32
+entity 2-98
+  prop label string:"WP-98"
+  prop lat double:404a4f3b645a1cac
+  prop seq int:8
+  link mission 1-32
+entity 2-99
+  prop label string:"WP-99"
+  prop lat double:404a30624dd2f1aa
+  prop seq int:9
+  link mission 1-33
+entity 2-100
+  prop label string:"WP-100"
+  prop lat double:404a322d0e560419
+  prop seq int:0
+  link mission 1-33
+entity 2-101
+  prop label string:"WP-101"
+  prop lat double:404a733333333333
+  prop seq int:1
+  link mission 1-33
+entity 2-102
+  prop label string:"WP-102"
+  prop lat double:404a0f7ced916873
+  prop seq int:2
+  link mission 1-34
+entity 2-103
+  prop label string:"WP-103"
+  prop lat double:404a0810624dd2f2
+  prop seq int:3
+  link mission 1-34
+entity 2-104
+  prop label string:"WP-104"
+  prop lat double:404a533333333333
+  prop seq int:4
+  link mission 1-34
+entity 2-105
+  prop label string:"WP-105"
+  prop lat double:404a578d4fdf3b64
+  prop seq int:5
+  link mission 1-35
+entity 2-106
+  prop label string:"WP-106"
+  prop lat double:404a2ac083126e98
+  prop seq int:6
+  link mission 1-35
+entity 2-107
+  prop label string:"WP-107"
+  prop lat double:404a75810624dd2f
+  prop seq int:7
+  link mission 1-35
+entity 2-108
+  prop label string:"WP-108"
+  prop lat double:404a628f5c28f5c3
+  prop seq int:8
+  link mission 1-36
+entity 2-109
+  prop label string:"WP-109"
+  prop lat double:404a4ac083126e98
+  prop seq int:9
+  link mission 1-36
+entity 2-110
+  prop label string:"WP-110"
+  prop lat double:404a16c8b4395810
+  prop seq int:0
+  link mission 1-36
+entity 2-111
+  prop label string:"WP-111"
+  prop lat double:404a60c49ba5e354
+  prop seq int:1
+  link mission 1-37
+entity 2-112
+  prop label string:"WP-112"
+  prop lat double:404a13d70a3d70a4
+  prop seq int:2
+  link mission 1-37
+entity 2-113
+  prop label string:"WP-113"
+  prop lat double:404a0eb851eb851f
+  prop seq int:3
+  link mission 1-37
+entity 2-114
+  prop label string:"WP-114"
+  prop lat double:404a2e978d4fdf3b
+  prop seq int:4
+  link mission 1-38
+entity 2-115
+  prop label string:"WP-115"
+  prop lat double:404a6d2f1a9fbe77
+  prop seq int:5
+  link mission 1-38
+entity 2-116
+  prop label string:"WP-116"
+  prop lat double:404a600000000000
+  prop seq int:6
+  link mission 1-38
+entity 2-117
+  prop label string:"WP-117"
+  prop lat double:404a65c28f5c28f6
+  prop seq int:7
+  link mission 1-39
+entity 2-118
+  prop label string:"WP-118"
+  prop lat double:404a32f1a9fbe76d
+  prop seq int:8
+  link mission 1-39
+entity 2-119
+  prop label string:"WP-119"
+  prop lat double:404a0eb851eb851f
+  prop seq int:9
+  link mission 1-39
