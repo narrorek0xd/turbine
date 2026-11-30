@@ -158,6 +158,53 @@ store.write(|tx| {
 
 Nodes of one process share one store: `TurbineExecutor::new().with_entity_store(Arc::new(store))`, then `context.entity_store()?` in `TurbineNode::new`; `entitystore::node::GcNode` runs the garbage collector on the executor's schedule. `turbine_example_app` shows it with `--features entitystore`.
 
+### F. Large Payloads / Slices
+For camera frames, point clouds, maps or audio, use a slice topic: a payload `[T]` whose length is chosen per sample, plus a small typed header `H`. A 360p frame then takes 360p worth of memory, even on a topic sized for 1080p.
+
+```rust
+#[derive(Debug, Default, Clone, Copy, ZeroCopySend)]
+#[repr(C)]
+struct FrameHeader { seq: u64, width: u32, height: u32, format: u32 }
+
+const NV12_1080P: usize = 1920 * 1080 * 3 / 2;
+let qos = SliceQos::new(NV12_1080P); // Qos::large_payload(), SliceAllocation::Static
+let publisher = context.create_slice_publisher::<u8, FrameHeader>("camera/frame/output", qos)?;
+
+// One copy, straight into shared memory. Several buffers are concatenated in order.
+publisher.publish_slice(&header, &frame)?;
+publisher.publish_slice_parts(&header, &[y_plane, uv_plane])?;
+
+// Or fill in place (costs an extra memset: the slice starts as T::default()).
+let mut sample = publisher.loan_slice(len)?;
+sample.header_mut().seq = 7;
+sample.payload_mut().copy_from_slice(&pixels);
+sample.send()?;
+
+let subscriber = context.create_slice_subscriber::<u8, FrameHeader>("camera/frame/output", qos)?;
+while let Some(frame) = subscriber.receive()? {
+    let (h, pixels) = (frame.header(), frame.payload()); // zero-copy, released on drop
+}
+```
+
+- `T` and `H` must be `Debug + Copy + Default + ZeroCopySend` (e.g. `u8`, `f32`, `[f32; 4]`, a `#[repr(C)]` header).
+- Publisher and subscribers must agree on `T` and `H`; a mismatch, or opening a typed topic as a slice topic, fails with `PubSubError::ServiceCreationFailed`. `initial_max_len` may differ: the publisher's value sets the limit.
+- `SliceAllocation::Static` (default) gives a fixed segment; a longer slice fails with `PubSubError::SliceTooLarge`. `BestFit` and `PowerOfTwo` grow the segment instead (reallocations, less predictable); `max_len()` then reports the largest slice loaned so far.
+- `Qos::large_payload()` allows a single publisher per topic: a second one fails at creation.
+
+**Shared memory per publisher.** With `SliceAllocation::Static` the publisher's segment is about:
+
+```
+initial_max_len × size_of::<T>() × (max_loaned_samples + max_subscribers × (queue_capacity + max_borrowed_samples))
+```
+
+plus a small per-sample header and the iceoryx2 history size (0 unless configured). For a 1080p NV12 frame (3 110 400 B) with `Qos::large_payload()` (queue 2, borrowed 2, 4 subscribers) and 2 loaned samples: 3.1 MB × (2 + 4 × (2 + 2)) ≈ 56 MB. To keep it small:
+
+- keep `queue_capacity` small for frames: a consumer wants the newest frame, not a backlog;
+- set `max_subscribers` explicitly to the number of real consumers instead of relying on the default 16 of `Qos::default()`;
+- publish a separate low-resolution topic (e.g. `camera/frame/preview`) rather than subscribing to full frames where a preview is enough. Each topic's segment is sized by its own `initial_max_len`.
+
+See `examples/07_slice_pubsub.rs`.
+
 ---
 
 ## 5. Queue and Timeout Semantics
@@ -166,6 +213,7 @@ Nodes of one process share one store: `TurbineExecutor::new().with_entity_store(
   - `Qos::default()`: Capacity of 10 messages with `KeepLast` history.
   - `Qos::sensor_data()`: Capacity of 2 messages with `KeepLast` (optimized for latest sensor readings).
   - `Qos::services_default()`: Capacity of 16 messages for service requests and replies.
+  - `Qos::large_payload()`: Capacity of 2, 2 borrowed samples, 1 publisher, 4 subscribers (frames, point clouds; the default base of `SliceQos`).
   - `Qos::reliable(N)`: Explicit depth of `N`.
 - **Non-Blocking & Timeout Operations**:
   - `receive()`: Non-blocking poll for incoming samples.
@@ -204,6 +252,7 @@ pub trait TurbineNode: Sized {
    - Turbine uses `CLOCK_MONOTONIC` (`std::time::Instant` / `turbine::Clock`) for deterministic timing.
 3. **Deterministic Memory Footprint**:
    - All sample types must have fixed size and layout (`repr(C)` and `ZeroCopySend`). No dynamic heap allocations occur during sample transmission.
+   - Variable-length data goes through slice topics (section 4.F); with `SliceAllocation::Static` their segments are sized once, at publisher creation.
 
 ---
 
@@ -217,8 +266,8 @@ Turbine utilizes `iceoryx2` (Eclipse iceoryx v2 architecture), which features de
 
 ## 9. Known Limitations of iceoryx Rust Bindings
 
-- **Type Representation Constraints**: Payloads must implement `PlacementDefault`, `ZeroCopySend`, `Copy`/`Clone`, and typically `#[repr(C)]`. Types containing dynamically allocated heap memory (such as `std::string::String` or `Vec<T>`) cannot be sent directly as zero-copy samples; fixed-size arrays (`[u8; N]`) must be used instead.
-- **Static Naming**: Service and topic names are validated according to iceoryx identifier rules (alphanumeric characters, slashes, underscores).
+- **Type Representation Constraints**: Payloads must implement `PlacementDefault`, `ZeroCopySend`, `Copy`/`Clone`, and typically `#[repr(C)]`. Types containing dynamically allocated heap memory (such as `std::string::String` or `Vec<T>`) cannot be sent directly as zero-copy samples; fixed-size arrays (`[u8; N]`) or slice topics (section 4.F) must be used instead. `Publisher::loan()` initializes the payload in place via `PlacementDefault`, so large fixed-size types do not need stack space.
+- **Topic Naming**: Topic, service and event names may contain several segments (`camera/frame/output`). Turbine builds the iceoryx service name as `<namespace>_<name>` and replaces every character other than ASCII letters, digits, `_` and `-` with `_`, so `camera/frame/output` becomes `camera_frame_output`. Names that differ only in those characters (`camera/frame` and `camera_frame`, or namespace `a` + `b_c` and namespace `a_b` + `c`) map to the same service; keep them distinct. Empty names are rejected.
 
 ---
 
@@ -228,6 +277,7 @@ Turbine utilizes `iceoryx2` (Eclipse iceoryx v2 architecture), which features de
 .
 ├── Cargo.toml                      # Workspace definition
 ├── README.md                       # Comprehensive documentation
+├── CHANGELOG.md                    # Release notes
 └── crates/
     ├── turbine/                    # Core middleware library
     │   ├── Cargo.toml
@@ -236,7 +286,8 @@ Turbine utilizes `iceoryx2` (Eclipse iceoryx v2 architecture), which features de
     │   │   ├── 02_request_response_service.rs
     │   │   ├── 03_parameters_and_events.rs
     │   │   ├── 04_turbine_node_lifecycle.rs
-    │   │   └── 06_executor_pubsub.rs
+    │   │   ├── 06_executor_pubsub.rs
+    │   │   └── 07_slice_pubsub.rs
     │   ├── src/                    # Library implementation
     │   └── tests/                  # Integration test suite
     └── turbine_example_app/        # Cooperating multi-node robotics application
@@ -261,6 +312,9 @@ cargo run --example 03_parameters_and_events --package turbine
 
 # Example 04: TurbineNode lifecycle & execution
 cargo run --example 04_turbine_node_lifecycle --package turbine
+
+# Example 07: Variable-length slices with a typed header (camera frames)
+cargo run --example 07_slice_pubsub --package turbine
 ```
 
 ### Running the Example Application

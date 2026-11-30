@@ -145,21 +145,34 @@ impl<T: Debug + ZeroCopySend + 'static> Publisher<T> {
         &self.topic
     }
 
-    /// Loan a zero-copy uninitialized/default mutable sample directly from iceoryx shared memory.
+    /// Loan a zero-copy mutable sample directly from iceoryx shared memory.
+    ///
+    /// The payload is initialized in place through [`PlacementDefault`], so no
+    /// temporary `T` is built on the stack. This keeps `loan()` safe for
+    /// payloads of several megabytes, even on threads with small stacks.
+    /// The `Default` bound is kept for API compatibility; `loan()` does not call it.
     pub fn loan(&self) -> Result<SampleMut<T>, PubSubError>
     where
         T: Default + PlacementDefault,
     {
-        match self.publisher.loan() {
-            Ok(sample) => Ok(SampleMut {
-                topic: self.topic.clone(),
-                inner: sample,
-            }),
-            Err(err) => Err(PubSubError::LoanFailed {
+        let mut uninit = self
+            .publisher
+            .loan_uninit()
+            .map_err(|err| PubSubError::LoanFailed {
                 topic: self.topic.clone(),
                 details: format!("{err:?}"),
-            }),
-        }
+            })?;
+        // SAFETY: `placement_default` initializes the whole `T` at the given address.
+        // The pointer comes from a sample loaned exclusively to us, points to memory
+        // sized and aligned for `T`, and that memory has not been initialized yet.
+        let inner = unsafe {
+            T::placement_default(uninit.payload_mut().as_mut_ptr());
+            uninit.assume_init()
+        };
+        Ok(SampleMut {
+            topic: self.topic.clone(),
+            inner,
+        })
     }
 
     /// Publish a message by copying into a newly loaned zero-copy sample.
