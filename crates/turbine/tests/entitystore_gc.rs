@@ -1,5 +1,4 @@
 //! M6: garbage collection through the public API.
-#![cfg(feature = "entitystore")]
 
 use std::collections::BTreeSet;
 use std::path::Path;

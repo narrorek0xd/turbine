@@ -1,4 +1,4 @@
-//! Mission log (feature `entitystore`): records IMU alerts as `Alert`
+//! Mission log: records IMU alerts as `Alert`
 //! entities in the shared entity store. The store directory is
 //! Xodus-compatible, so ground tools on the JVM can read the log as is.
 

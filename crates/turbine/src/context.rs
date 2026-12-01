@@ -38,7 +38,6 @@ struct TurbineContextInner {
     clock: Clock,
     parameters: ParameterStore,
     shutdown: AtomicBool,
-    #[cfg(feature = "entitystore")]
     entity_store: Option<Arc<crate::entitystore::PersistentEntityStore>>,
 }
 
@@ -83,7 +82,6 @@ impl TurbineContext {
     /// `entitystore`): given with [`TurbineContextBuilder::entity_store`] or
     /// [`TurbineExecutor::with_entity_store`](crate::TurbineExecutor::with_entity_store).
     /// Returns [`ContextError::NoEntityStore`] if none was given.
-    #[cfg(feature = "entitystore")]
     pub fn entity_store(
         &self,
     ) -> Result<Arc<crate::entitystore::PersistentEntityStore>, TurbineError> {
@@ -447,6 +445,30 @@ impl TurbineContext {
         ))
     }
 
+    /// Open (or create) a [`PersistentEntityStore`](crate::entitystore::PersistentEntityStore)
+    /// named `store_name` in the environment directory `path` (Xodus'
+    /// default name is `"persistentEntityStore"`).
+    ///
+    /// A directory can be opened only once per process: opening it again
+    /// while the returned store is alive fails with
+    /// [`Error::Locked`](crate::entitystore::Error::Locked). To share one
+    /// store between nodes, open it once and pass the `Arc` to
+    /// [`TurbineContextBuilder::entity_store`] or
+    /// [`TurbineExecutor::with_entity_store`](crate::TurbineExecutor::with_entity_store).
+    pub fn create_entity_store<P: AsRef<std::path::Path>>(
+        &self,
+        path: P,
+        store_name: &str,
+        config: crate::entitystore::EntityStoreConfig,
+    ) -> Result<Arc<crate::entitystore::PersistentEntityStore>, TurbineError> {
+        if self.is_shutdown() {
+            return Err(ContextError::AlreadyShutdown.into());
+        }
+
+        let store = crate::entitystore::PersistentEntityStore::open(path, store_name, config)?;
+        Ok(Arc::new(store))
+    }
+
     /// Declare a configuration parameter.
     pub fn declare_parameter(&self, descriptor: ParameterDescriptor) -> Result<(), TurbineError> {
         self.inner
@@ -506,7 +528,6 @@ impl TurbineContext {
 pub struct TurbineContextBuilder {
     node_name: String,
     namespace: String,
-    #[cfg(feature = "entitystore")]
     entity_store: Option<Arc<crate::entitystore::PersistentEntityStore>>,
 }
 
@@ -516,7 +537,6 @@ impl TurbineContextBuilder {
         Self {
             node_name: node_name.into(),
             namespace: String::new(),
-            #[cfg(feature = "entitystore")]
             entity_store: None,
         }
     }
@@ -527,8 +547,7 @@ impl TurbineContextBuilder {
         self
     }
 
-    /// Give the node access to a shared entity store (feature `entitystore`).
-    #[cfg(feature = "entitystore")]
+    /// Give the node access to a shared entity store.
     pub fn entity_store(mut self, store: Arc<crate::entitystore::PersistentEntityStore>) -> Self {
         self.entity_store = Some(store);
         self
@@ -568,7 +587,6 @@ impl TurbineContextBuilder {
             clock: Clock::new(),
             parameters: ParameterStore::new(),
             shutdown: AtomicBool::new(false),
-            #[cfg(feature = "entitystore")]
             entity_store: self.entity_store,
         };
 

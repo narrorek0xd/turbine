@@ -1,5 +1,4 @@
 //! M10: an entity store shared by turbine nodes through the executor.
-#![cfg(feature = "entitystore")]
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -192,4 +191,58 @@ fn context_builder_with_store() {
     drop(node);
     assert_eq!(store.read(|tx| tx.all("Sample")?.count()).unwrap(), 3);
     Arc::try_unwrap(store).unwrap().close().unwrap();
+}
+
+#[test]
+fn context_creates_store() {
+    let tmp = tempfile::tempdir().unwrap();
+    let ctx = TurbineContext::new("store_factory").unwrap();
+    let store = ctx
+        .create_entity_store(
+            tmp.path(),
+            "persistentEntityStore",
+            EntityStoreConfig::default(),
+        )
+        .unwrap();
+    store
+        .write(|tx| {
+            tx.new_entity("Sample")?.set("seq", 1i64)?;
+            Ok(())
+        })
+        .unwrap();
+    assert_eq!(store.read(|tx| tx.all("Sample")?.count()).unwrap(), 1);
+
+    // The directory is locked while the store is open.
+    assert!(matches!(
+        ctx.create_entity_store(
+            tmp.path(),
+            "persistentEntityStore",
+            EntityStoreConfig::default()
+        ),
+        Err(TurbineError::EntityStore(
+            turbine::entitystore::Error::Locked(_)
+        ))
+    ));
+
+    // Closing it releases the lock.
+    Arc::try_unwrap(store).unwrap().close().unwrap();
+    let reopened = ctx
+        .create_entity_store(
+            tmp.path(),
+            "persistentEntityStore",
+            EntityStoreConfig::default(),
+        )
+        .unwrap();
+    assert_eq!(reopened.read(|tx| tx.all("Sample")?.count()).unwrap(), 1);
+    Arc::try_unwrap(reopened).unwrap().close().unwrap();
+
+    ctx.request_shutdown();
+    assert!(matches!(
+        ctx.create_entity_store(
+            tmp.path(),
+            "persistentEntityStore",
+            EntityStoreConfig::default()
+        ),
+        Err(TurbineError::Context(ContextError::AlreadyShutdown))
+    ));
 }
