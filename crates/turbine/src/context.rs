@@ -447,6 +447,31 @@ impl TurbineContext {
         ))
     }
 
+    /// Open (or create) a [`PersistentEntityStore`](crate::entitystore::PersistentEntityStore)
+    /// named `store_name` in the environment directory `path` (feature
+    /// `entitystore`; Xodus' default name is `"persistentEntityStore"`).
+    ///
+    /// A directory can be opened only once per process: opening it again
+    /// while the returned store is alive fails with
+    /// [`Error::Locked`](crate::entitystore::Error::Locked). To share one
+    /// store between nodes, open it once and pass the `Arc` to
+    /// [`TurbineContextBuilder::entity_store`] or
+    /// [`TurbineExecutor::with_entity_store`](crate::TurbineExecutor::with_entity_store).
+    #[cfg(feature = "entitystore")]
+    pub fn create_entity_store<P: AsRef<std::path::Path>>(
+        &self,
+        path: P,
+        store_name: &str,
+        config: crate::entitystore::EntityStoreConfig,
+    ) -> Result<Arc<crate::entitystore::PersistentEntityStore>, TurbineError> {
+        if self.is_shutdown() {
+            return Err(ContextError::AlreadyShutdown.into());
+        }
+
+        let store = crate::entitystore::PersistentEntityStore::open(path, store_name, config)?;
+        Ok(Arc::new(store))
+    }
+
     /// Declare a configuration parameter.
     pub fn declare_parameter(&self, descriptor: ParameterDescriptor) -> Result<(), TurbineError> {
         self.inner
